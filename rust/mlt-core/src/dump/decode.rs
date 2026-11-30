@@ -132,6 +132,11 @@ pub fn decode_blob(
             RawStream::new(meta, data).decode_ints::<u64>(dec),
             max_values,
         ),
+        #[cfg(feature = "unstable-v2")]
+        DecodeHint::Alp(params) => bigints(
+            RawStream::new(meta, data).decode_alp_codes(params, dec),
+            max_values,
+        ),
         DecodeHint::Bytes => match std::str::from_utf8(data) {
             Ok(s) => DecodedBlob::Text {
                 value: s.to_string(),

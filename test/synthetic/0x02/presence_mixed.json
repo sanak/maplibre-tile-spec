@@ -783,7 +783,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 50,
-        "byte_rle": 50
+        "rle": 50
       },
       "geometry": {
         "type": "Point",
@@ -799,7 +799,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 51
+        "rle": 51
       },
       "geometry": {
         "type": "Point",
@@ -816,7 +816,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 52,
-        "byte_rle": 52
+        "rle": 52
       },
       "geometry": {
         "type": "Point",
@@ -832,7 +832,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 53
+        "rle": 53
       },
       "geometry": {
         "type": "Point",
@@ -849,7 +849,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 54,
-        "byte_rle": 54
+        "rle": 54
       },
       "geometry": {
         "type": "Point",
@@ -865,7 +865,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 55
+        "rle": 55
       },
       "geometry": {
         "type": "Point",
@@ -882,7 +882,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 56,
-        "byte_rle": 56
+        "rle": 56
       },
       "geometry": {
         "type": "Point",
@@ -898,7 +898,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 57
+        "rle": 57
       },
       "geometry": {
         "type": "Point",
@@ -915,7 +915,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 58,
-        "byte_rle": 58
+        "rle": 58
       },
       "geometry": {
         "type": "Point",
@@ -931,7 +931,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 59
+        "rle": 59
       },
       "geometry": {
         "type": "Point",
@@ -948,7 +948,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 60,
-        "byte_rle": 60
+        "rle": 60
       },
       "geometry": {
         "type": "Point",
@@ -964,7 +964,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 61
+        "rle": 61
       },
       "geometry": {
         "type": "Point",
@@ -981,7 +981,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 62,
-        "byte_rle": 62
+        "rle": 62
       },
       "geometry": {
         "type": "Point",
@@ -997,7 +997,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 63
+        "rle": 63
       },
       "geometry": {
         "type": "Point",
@@ -1014,7 +1014,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 64,
-        "byte_rle": 64
+        "rle": 64
       },
       "geometry": {
         "type": "Point",
@@ -1030,7 +1030,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 65
+        "rle": 65
       },
       "geometry": {
         "type": "Point",
@@ -1047,7 +1047,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 66,
-        "byte_rle": 66
+        "rle": 66
       },
       "geometry": {
         "type": "Point",
@@ -1063,7 +1063,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 67
+        "rle": 67
       },
       "geometry": {
         "type": "Point",
@@ -1080,7 +1080,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 68,
-        "byte_rle": 68
+        "rle": 68
       },
       "geometry": {
         "type": "Point",
@@ -1096,7 +1096,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 69
+        "rle": 69
       },
       "geometry": {
         "type": "Point",
@@ -1113,7 +1113,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 70,
-        "byte_rle": 70
+        "rle": 70
       },
       "geometry": {
         "type": "Point",
@@ -1129,7 +1129,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 71
+        "rle": 71
       },
       "geometry": {
         "type": "Point",
@@ -1146,7 +1146,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 72,
-        "byte_rle": 72
+        "rle": 72
       },
       "geometry": {
         "type": "Point",
@@ -1162,7 +1162,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 73
+        "rle": 73
       },
       "geometry": {
         "type": "Point",
@@ -1179,7 +1179,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 74,
-        "byte_rle": 74
+        "rle": 74
       },
       "geometry": {
         "type": "Point",
@@ -1195,7 +1195,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 75
+        "rle": 75
       },
       "geometry": {
         "type": "Point",
@@ -1212,7 +1212,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 76,
-        "byte_rle": 76
+        "rle": 76
       },
       "geometry": {
         "type": "Point",
@@ -1228,7 +1228,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 77
+        "rle": 77
       },
       "geometry": {
         "type": "Point",
@@ -1245,7 +1245,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 78,
-        "byte_rle": 78
+        "rle": 78
       },
       "geometry": {
         "type": "Point",
@@ -1261,7 +1261,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 79
+        "rle": 79
       },
       "geometry": {
         "type": "Point",
@@ -1278,7 +1278,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 80,
-        "byte_rle": 80
+        "rle": 80
       },
       "geometry": {
         "type": "Point",
@@ -1294,7 +1294,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 81
+        "rle": 81
       },
       "geometry": {
         "type": "Point",
@@ -1311,7 +1311,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 82,
-        "byte_rle": 82
+        "rle": 82
       },
       "geometry": {
         "type": "Point",
@@ -1327,7 +1327,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 83
+        "rle": 83
       },
       "geometry": {
         "type": "Point",
@@ -1344,7 +1344,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 84,
-        "byte_rle": 84
+        "rle": 84
       },
       "geometry": {
         "type": "Point",
@@ -1360,7 +1360,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 85
+        "rle": 85
       },
       "geometry": {
         "type": "Point",
@@ -1377,7 +1377,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 86,
-        "byte_rle": 86
+        "rle": 86
       },
       "geometry": {
         "type": "Point",
@@ -1393,7 +1393,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 87
+        "rle": 87
       },
       "geometry": {
         "type": "Point",
@@ -1410,7 +1410,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 88,
-        "byte_rle": 88
+        "rle": 88
       },
       "geometry": {
         "type": "Point",
@@ -1426,7 +1426,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 89
+        "rle": 89
       },
       "geometry": {
         "type": "Point",
@@ -1443,7 +1443,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 90,
-        "byte_rle": 90
+        "rle": 90
       },
       "geometry": {
         "type": "Point",
@@ -1459,7 +1459,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 91
+        "rle": 91
       },
       "geometry": {
         "type": "Point",
@@ -1476,7 +1476,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 92,
-        "byte_rle": 92
+        "rle": 92
       },
       "geometry": {
         "type": "Point",
@@ -1492,7 +1492,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 93
+        "rle": 93
       },
       "geometry": {
         "type": "Point",
@@ -1509,7 +1509,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 94,
-        "byte_rle": 94
+        "rle": 94
       },
       "geometry": {
         "type": "Point",
@@ -1525,7 +1525,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 95
+        "rle": 95
       },
       "geometry": {
         "type": "Point",
@@ -1542,7 +1542,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 96,
-        "byte_rle": 96
+        "rle": 96
       },
       "geometry": {
         "type": "Point",
@@ -1558,7 +1558,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 97
+        "rle": 97
       },
       "geometry": {
         "type": "Point",
@@ -1575,7 +1575,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 98,
-        "byte_rle": 98
+        "rle": 98
       },
       "geometry": {
         "type": "Point",
@@ -1591,7 +1591,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 99
+        "rle": 99
       },
       "geometry": {
         "type": "Point",
@@ -1608,7 +1608,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 100,
-        "byte_rle": 100
+        "rle": 100
       },
       "geometry": {
         "type": "Point",
@@ -1624,7 +1624,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 101
+        "rle": 101
       },
       "geometry": {
         "type": "Point",
@@ -1641,7 +1641,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 102,
-        "byte_rle": 102
+        "rle": 102
       },
       "geometry": {
         "type": "Point",
@@ -1657,7 +1657,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 103
+        "rle": 103
       },
       "geometry": {
         "type": "Point",
@@ -1674,7 +1674,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 104,
-        "byte_rle": 104
+        "rle": 104
       },
       "geometry": {
         "type": "Point",
@@ -1690,7 +1690,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 105
+        "rle": 105
       },
       "geometry": {
         "type": "Point",
@@ -1707,7 +1707,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 106,
-        "byte_rle": 106
+        "rle": 106
       },
       "geometry": {
         "type": "Point",
@@ -1723,7 +1723,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 107
+        "rle": 107
       },
       "geometry": {
         "type": "Point",
@@ -1740,7 +1740,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 108,
-        "byte_rle": 108
+        "rle": 108
       },
       "geometry": {
         "type": "Point",
@@ -1756,7 +1756,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 109
+        "rle": 109
       },
       "geometry": {
         "type": "Point",
@@ -1773,7 +1773,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 110,
-        "byte_rle": 110
+        "rle": 110
       },
       "geometry": {
         "type": "Point",
@@ -1789,7 +1789,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 111
+        "rle": 111
       },
       "geometry": {
         "type": "Point",
@@ -1806,7 +1806,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 112,
-        "byte_rle": 112
+        "rle": 112
       },
       "geometry": {
         "type": "Point",
@@ -1822,7 +1822,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 113
+        "rle": 113
       },
       "geometry": {
         "type": "Point",
@@ -1839,7 +1839,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 114,
-        "byte_rle": 114
+        "rle": 114
       },
       "geometry": {
         "type": "Point",
@@ -1855,7 +1855,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 115
+        "rle": 115
       },
       "geometry": {
         "type": "Point",
@@ -1872,7 +1872,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 116,
-        "byte_rle": 116
+        "rle": 116
       },
       "geometry": {
         "type": "Point",
@@ -1888,7 +1888,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 117
+        "rle": 117
       },
       "geometry": {
         "type": "Point",
@@ -1905,7 +1905,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 118,
-        "byte_rle": 118
+        "rle": 118
       },
       "geometry": {
         "type": "Point",
@@ -1921,7 +1921,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 119
+        "rle": 119
       },
       "geometry": {
         "type": "Point",
@@ -1938,7 +1938,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 120,
-        "byte_rle": 120
+        "rle": 120
       },
       "geometry": {
         "type": "Point",
@@ -1954,7 +1954,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 121
+        "rle": 121
       },
       "geometry": {
         "type": "Point",
@@ -1971,7 +1971,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 122,
-        "byte_rle": 122
+        "rle": 122
       },
       "geometry": {
         "type": "Point",
@@ -1987,7 +1987,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 123
+        "rle": 123
       },
       "geometry": {
         "type": "Point",
@@ -2004,7 +2004,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 124,
-        "byte_rle": 124
+        "rle": 124
       },
       "geometry": {
         "type": "Point",
@@ -2020,7 +2020,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 125
+        "rle": 125
       },
       "geometry": {
         "type": "Point",
@@ -2037,7 +2037,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 126,
-        "byte_rle": 126
+        "rle": 126
       },
       "geometry": {
         "type": "Point",
@@ -2053,7 +2053,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 127
+        "rle": 127
       },
       "geometry": {
         "type": "Point",
@@ -2070,7 +2070,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 128,
-        "byte_rle": 128
+        "rle": 128
       },
       "geometry": {
         "type": "Point",
@@ -2086,7 +2086,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 129
+        "rle": 129
       },
       "geometry": {
         "type": "Point",
@@ -2103,7 +2103,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 130,
-        "byte_rle": 130
+        "rle": 130
       },
       "geometry": {
         "type": "Point",
@@ -2119,7 +2119,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 131
+        "rle": 131
       },
       "geometry": {
         "type": "Point",
@@ -2136,7 +2136,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 132,
-        "byte_rle": 132
+        "rle": 132
       },
       "geometry": {
         "type": "Point",
@@ -2152,7 +2152,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 133
+        "rle": 133
       },
       "geometry": {
         "type": "Point",
@@ -2169,7 +2169,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 134,
-        "byte_rle": 134
+        "rle": 134
       },
       "geometry": {
         "type": "Point",
@@ -2185,7 +2185,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 135
+        "rle": 135
       },
       "geometry": {
         "type": "Point",
@@ -2202,7 +2202,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 136,
-        "byte_rle": 136
+        "rle": 136
       },
       "geometry": {
         "type": "Point",
@@ -2218,7 +2218,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 137
+        "rle": 137
       },
       "geometry": {
         "type": "Point",
@@ -2235,7 +2235,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 138,
-        "byte_rle": 138
+        "rle": 138
       },
       "geometry": {
         "type": "Point",
@@ -2251,7 +2251,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 139
+        "rle": 139
       },
       "geometry": {
         "type": "Point",
@@ -2268,7 +2268,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 140,
-        "byte_rle": 140
+        "rle": 140
       },
       "geometry": {
         "type": "Point",
@@ -2284,7 +2284,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 141
+        "rle": 141
       },
       "geometry": {
         "type": "Point",
@@ -2301,7 +2301,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 142,
-        "byte_rle": 142
+        "rle": 142
       },
       "geometry": {
         "type": "Point",
@@ -2317,7 +2317,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 143
+        "rle": 143
       },
       "geometry": {
         "type": "Point",
@@ -2334,7 +2334,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 144,
-        "byte_rle": 144
+        "rle": 144
       },
       "geometry": {
         "type": "Point",
@@ -2350,7 +2350,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 145
+        "rle": 145
       },
       "geometry": {
         "type": "Point",
@@ -2367,7 +2367,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 146,
-        "byte_rle": 146
+        "rle": 146
       },
       "geometry": {
         "type": "Point",
@@ -2383,7 +2383,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 147
+        "rle": 147
       },
       "geometry": {
         "type": "Point",
@@ -2400,7 +2400,7 @@
         "_layer": "layer1",
         "always": 7,
         "bitmap": 148,
-        "byte_rle": 148
+        "rle": 148
       },
       "geometry": {
         "type": "Point",
@@ -2416,7 +2416,7 @@
         "_extent": 64,
         "_layer": "layer1",
         "always": 7,
-        "byte_rle": 149
+        "rle": 149
       },
       "geometry": {
         "type": "Point",

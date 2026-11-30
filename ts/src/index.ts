@@ -1,14 +1,14 @@
-export { default as decodeTile } from "./mltDecoder";
-export { encodeTile } from "./encoding/mltEncoder";
-export { default as FeatureTable, type FeatureTableV2Meta } from "./vector/featureTable";
-export { GeometryVector } from "./vector/geometry/geometryVector";
-export { GpuVector } from "./vector/geometry/gpuVector";
-export { default as GeometryScaling } from "./decoding/geometryScaling";
-export { GEOMETRY_TYPE } from "./vector/geometry/geometryType";
-export type { TileSetMetadata } from "./metadata/tileset/tilesetMetadata";
-export type { Geometry } from "./vector/geometry/geometryVector";
-export type { Feature } from "./vector/featureTable";
-export type { MapEncodingOptions } from "./encoding/mapPropertyEncoder";
+export { default as decodeTile } from "./mltDecoder.ts";
+export { encodeTile } from "./encoding/mltEncoder.ts";
+export { default as FeatureTable, type FeatureTableV2Meta } from "./vector/featureTable.ts";
+export { GeometryVector } from "./vector/geometry/geometryVector.ts";
+export { GpuVector } from "./vector/geometry/gpuVector.ts";
+export { default as GeometryScaling } from "./decoding/geometryScaling.ts";
+export { GEOMETRY_TYPE } from "./vector/geometry/geometryType.ts";
+export type { TileSetMetadata } from "./metadata/tileset/tilesetMetadata.ts";
+export type { Geometry } from "./vector/geometry/geometryVector.ts";
+export type { Feature } from "./vector/featureTable.ts";
+export type { MapEncodingOptions } from "./encoding/mapPropertyEncoder.ts";
 export type {
     EncodeOptions,
     Feature as FeatureInput,
@@ -18,7 +18,7 @@ export type {
     PropertyType,
     PropertyValue,
     StringEncoding,
-} from "./encoding/mltEncoder";
+} from "./encoding/mltEncoder.ts";
 
 export {
     columnValue,
@@ -44,7 +44,7 @@ export {
     type MltStringPropertyColumn,
     mValueSlice,
     toElevation,
-} from "./columns";
+} from "./columns.ts";
 
 export {
     featureGeometry,
@@ -62,7 +62,7 @@ export {
     type MltPolygonRings,
     type MltVertexRun,
     meshTriangles,
-} from "./featureGeometry";
+} from "./featureGeometry.ts";
 
 export {
     type DecodeTileOptions,
@@ -76,6 +76,6 @@ export {
     type MltTile,
     type MltTile3D,
     type Position3D,
-} from "./vectorTile";
+} from "./vectorTile.ts";
 
-export { type MltGeoJsonFeature, tileGeoJson } from "./geojson";
+export { type MltGeoJsonFeature, tileGeoJson } from "./geojson.ts";

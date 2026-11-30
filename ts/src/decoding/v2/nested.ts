@@ -1,4 +1,4 @@
-import type { MltNestedColumn } from "../../columns";
+import type { MltNestedColumn } from "../../columns.ts";
 import {
     type ByteReader,
     allocArray,
@@ -10,8 +10,8 @@ import {
     readU8,
     readVarintU32,
     setOwnProp,
-} from "./binary";
-import { bitmapPopcount, isBitSet, normalizePresentBitmap } from "./presence";
+} from "./binary.ts";
+import { bitmapPopcount, isBitSet, normalizePresentBitmap } from "./presence.ts";
 import {
     FM_BOOL,
     FM_FLOAT,
@@ -30,8 +30,8 @@ import {
     decodeStreamU32,
     decodeStreamU64,
     parseStream02,
-} from "./stream";
-import { type RawStringsStreamSet, decodeStringsDense, expandDenseStrings, parseStrings02 } from "./strings";
+} from "./stream.ts";
+import { type RawStringsStreamSet, decodeStringsDense, expandDenseStrings, parseStrings02 } from "./strings.ts";
 
 const MAX_NESTED_DEPTH = 8;
 const SHAPES_BIT = 0x40;

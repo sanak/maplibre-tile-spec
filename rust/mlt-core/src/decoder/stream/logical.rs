@@ -7,7 +7,9 @@ use usize_cast::IntoUsize as _;
 use crate::MltError::{ParsingLogicalTechnique, RleRunLenInvalid, UnsupportedLogicalEncoding};
 #[cfg(feature = "unstable-v2")]
 use crate::codecs::zigzag::decode_componentwise_delta_vec3s;
-use crate::codecs::zigzag::{decode_componentwise_delta_vec2s, decode_zigzag, decode_zigzag_delta};
+use crate::codecs::zigzag::{
+    decode_componentwise_delta_vec2s, decode_zigzag, decode_zigzag_delta, decode_zigzag_delta2,
+};
 #[cfg(feature = "unstable-v2")]
 use crate::decoder::XyzLogical;
 use crate::decoder::{
@@ -140,19 +142,14 @@ impl LogicalValue {
                 let expanded = v.decode(data, dec)?;
                 decode_zigzag_delta::<i32, _>(&expanded, dec)
             }
+            LE::Int(IL::Delta2) => decode_zigzag_delta2::<i32, _>(data, dec),
             LE::Vertex(VL::MortonDelta(v)) => v.decode_delta(data, dec),
-            LE::Vertex(VL::Predicted) => Err(UnsupportedLogicalEncoding(
-                self.meta.encoding.logical,
-                "a stream decoded without the layer's topology",
-            )),
             #[cfg(feature = "unstable-v2")]
             LE::Vertex(VL::Xyz(_, xyz)) => {
                 if !data.len().is_multiple_of(3) {
                     return Err(crate::MltError::InvalidTripleStreamSize(data.len()));
                 }
                 match xyz {
-                    XyzLogical::None => decode_zigzag(data, dec),
-                    XyzLogical::Delta => decode_zigzag_delta::<i32, _>(data, dec),
                     XyzLogical::ComponentwiseDelta => decode_componentwise_delta_vec3s(data, dec),
                 }
             }
@@ -180,6 +177,7 @@ impl LogicalValue {
             LogicalEncoding::Int(IntLogical::DeltaRle(rle)) => {
                 decode_zigzag_delta::<i32, _>(&rle.decode(data, dec)?, dec)
             }
+            LogicalEncoding::Int(IntLogical::Delta2) => decode_zigzag_delta2::<i32, _>(data, dec),
             LogicalEncoding::Bool(_) | LogicalEncoding::Float(_) | LogicalEncoding::Vertex(_) => {
                 Err(UnsupportedLogicalEncoding(
                     self.meta.encoding.logical,
@@ -206,6 +204,7 @@ impl LogicalValue {
                 let expanded = rle.decode(data, dec)?;
                 decode_zigzag(&expanded, dec)
             }
+            LogicalEncoding::Int(IntLogical::Delta2) => decode_zigzag_delta2::<i64, _>(data, dec),
             LogicalEncoding::Bool(_) | LogicalEncoding::Float(_) | LogicalEncoding::Vertex(_) => {
                 Err(UnsupportedLogicalEncoding(
                     self.meta.encoding.logical,
@@ -233,6 +232,7 @@ impl LogicalValue {
                 let expanded = rle.decode(data, dec)?;
                 decode_zigzag_delta::<i64, _>(&expanded, dec)
             }
+            LogicalEncoding::Int(IntLogical::Delta2) => decode_zigzag_delta2::<i64, _>(data, dec),
             LogicalEncoding::Bool(_) | LogicalEncoding::Float(_) | LogicalEncoding::Vertex(_) => {
                 Err(UnsupportedLogicalEncoding(
                     self.meta.encoding.logical,
@@ -247,6 +247,7 @@ impl LogicalValue {
 mod tests {
     use super::*;
     use crate::MltError::InvalidDecodingStreamSize;
+    use crate::decoder::FloatLogical;
     use crate::test_helpers::dec;
 
     #[test]
@@ -291,10 +292,10 @@ mod tests {
 
     #[rstest::rstest]
     #[case::i32_bool(LogicalEncoding::Bool(crate::decoder::BoolLogical::None), "i32")]
-    #[case::i32_float(LogicalEncoding::Float(crate::decoder::FloatLogical::None), "i32")]
+    #[case::i32_float(LogicalEncoding::Float(FloatLogical::None), "i32")]
     #[case::u32_vertex(LogicalEncoding::Vertex(VertexLogical::None), "u32")]
     #[case::i64_bool(LogicalEncoding::Bool(crate::decoder::BoolLogical::None), "i64")]
-    #[case::u64_float(LogicalEncoding::Float(crate::decoder::FloatLogical::None), "u64")]
+    #[case::u64_float(LogicalEncoding::Float(FloatLogical::None), "u64")]
     fn a_decoder_rejects_an_encoding_of_another_kind(
         #[case] logical: LogicalEncoding,
         #[case] target: &str,
@@ -373,22 +374,21 @@ mod tests {
     }
 
     #[cfg(feature = "unstable-v2")]
-    #[rstest::rstest]
-    #[case::none(XyzLogical::None, [1, 2, -1, 3, 4, -2])]
-    #[case::delta(XyzLogical::Delta, [1, 3, 2, 5, 9, 7])]
-    #[case::componentwise_delta(XyzLogical::ComponentwiseDelta, [1, 2, -1, 4, 6, -3])]
-    fn an_xyz_stream_decodes_its_triples(#[case] logical: XyzLogical, #[case] expected: [i32; 6]) {
+    #[test]
+    fn an_xyz_componentwise_delta_stream_decodes_its_triples() {
         let zigzag = [2, 4, 1, 6, 8, 3];
         assert_eq!(
-            xyz(logical).decode_i32(&zigzag, &mut dec()).unwrap(),
-            expected
+            xyz(XyzLogical::ComponentwiseDelta)
+                .decode_i32(&zigzag, &mut dec())
+                .unwrap(),
+            [1, 2, -1, 4, 6, -3]
         );
     }
 
     #[cfg(feature = "unstable-v2")]
     #[test]
     fn an_xyz_stream_of_partial_triples_is_rejected() {
-        let err = xyz(XyzLogical::None)
+        let err = xyz(XyzLogical::ComponentwiseDelta)
             .decode_i32(&[2, 4, 1, 6], &mut dec())
             .unwrap_err();
         assert!(matches!(err, crate::MltError::InvalidTripleStreamSize(4)));

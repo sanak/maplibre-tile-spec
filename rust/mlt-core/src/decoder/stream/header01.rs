@@ -104,13 +104,27 @@ fn parse_physical(encoding_byte: u8) -> MltResult<PhysicalEncoding> {
 }
 
 /// Assemble the encoding byte from its logical and physical fields.
-fn encoding_byte(logical: LogicalCombination, physical: PhysicalEncoding) -> u8 {
+fn encoding_byte(logical: LogicalCombination, physical: PhysicalEncoding) -> MltResult<u8> {
     let field = match physical {
         PhysicalEncoding::None => PhysicalField::None,
         PhysicalEncoding::FastPFor(FastPForKind::Block256Be) => PhysicalField::FastPFor256,
         PhysicalEncoding::VarInt => PhysicalField::VarInt,
+        #[cfg(feature = "unstable-v2")]
+        PhysicalEncoding::FastPFor(FastPForKind::Block128Le) => {
+            return Err(MltError::UnsupportedPhysicalEncodingForType(
+                physical,
+                "v1, whose FastPFor streams are 256-value big-endian blocks",
+            ));
+        }
+        #[cfg(feature = "unstable-v2")]
+        PhysicalEncoding::BitPacked => {
+            return Err(MltError::UnsupportedPhysicalEncodingForType(
+                physical,
+                "v1, which has no bit-packed streams",
+            ));
+        }
     };
-    logical as u8 | field as u8
+    Ok(logical as u8 | field as u8)
 }
 
 /// Parse the v1 `stream_type` byte: category in the high nibble, subtype in the low nibble.
@@ -287,6 +301,12 @@ pub(crate) fn write_stream_meta<W: io::Write>(
         LE::Int(IL::DeltaRle(_)) => LC::DeltaRle,
         LE::Vertex(VL::ComponentwiseDelta) => LC::ComponentwiseDelta,
         LE::Vertex(VL::MortonDelta(_)) => LC::MortonDelta,
+        LE::Float(FL::Alp(_)) => {
+            return Err(UnsupportedLogicalEncoding(
+                meta.encoding.logical,
+                "v1, whose float columns are stored raw",
+            ));
+        }
         #[cfg(feature = "unstable-v2")]
         LE::Vertex(VL::Xyz(..)) => {
             return Err(UnsupportedLogicalEncoding(
@@ -294,14 +314,20 @@ pub(crate) fn write_stream_meta<W: io::Write>(
                 "v1, whose vertices are (x, y) pairs",
             ));
         }
-        LE::Vertex(VL::Predicted) => {
+        LE::Int(IL::Delta2) => {
             return Err(UnsupportedLogicalEncoding(
                 meta.encoding.logical,
-                "v1, which has no predicted vertex coding",
+                "v1, which has no second-order deltas",
+            ));
+        }
+        LE::Bool(BL::SelfDelimitedByteRle) => {
+            return Err(UnsupportedLogicalEncoding(
+                meta.encoding.logical,
+                "v1, whose byte-RLE bool streams carry header counts",
             ));
         }
     };
-    writer.write_u8(encoding_byte(logical, meta.encoding.physical))?;
+    writer.write_u8(encoding_byte(logical, meta.encoding.physical)?)?;
     writer.write_varint(meta.num_words()?)?;
     writer.write_varint(byte_length)?;
 
@@ -348,7 +374,8 @@ pub(crate) fn write_stream_meta<W: io::Write>(
         // Rejected before the header is written.
         #[cfg(feature = "unstable-v2")]
         LE::Vertex(VL::Xyz(..)) => {}
-        LE::Vertex(VL::Predicted) => {}
+        LE::Int(IL::Delta2) => {}
+        LE::Bool(BL::SelfDelimitedByteRle) => {}
     }
     Ok(())
 }
@@ -652,16 +679,41 @@ mod tests {
         assert_eq!(combination as u8, logical_bits(primary, secondary));
     }
 
-    #[test]
-    fn write_rejects_predicted_vertices() {
-        let meta = meta(
-            DATA,
-            LogicalEncoding::Vertex(VertexLogical::Predicted),
-            PhysicalEncoding::None,
-            4,
-        );
+    #[rstest]
+    #[case::delta2(
+        LogicalEncoding::Int(IntLogical::Delta2),
+        "unsupported logical encoding Int(Delta2) for v1, which has no second-order deltas"
+    )]
+    #[case::self_delimited_byte_rle(
+        LogicalEncoding::Bool(BoolLogical::SelfDelimitedByteRle),
+        "unsupported logical encoding Bool(SelfDelimitedByteRle) for v1, whose byte-RLE bool streams carry header counts"
+    )]
+    fn write_rejects_a_v2_logical_encoding(
+        #[case] logical: LogicalEncoding,
+        #[case] expected: &str,
+    ) {
+        let meta = meta(DATA, logical, PhysicalEncoding::VarInt, 4);
         let err = write_stream_meta(&meta, &mut Vec::new(), false, 0).unwrap_err();
-        insta::assert_snapshot!(err, @"unsupported logical encoding Vertex(Predicted) for v1, which has no predicted vertex coding");
+        assert_eq!(err.to_string(), expected);
+    }
+
+    #[cfg(feature = "unstable-v2")]
+    #[rstest]
+    #[case::fastpfor_128le(
+        PhysicalEncoding::FastPFor(FastPForKind::Block128Le),
+        "unsupported physical encoding: FastPFor(Block128Le) for v1, whose FastPFor streams are 256-value big-endian blocks"
+    )]
+    #[case::bit_packed(
+        PhysicalEncoding::BitPacked,
+        "unsupported physical encoding: BitPacked for v1, which has no bit-packed streams"
+    )]
+    fn write_rejects_a_v2_physical_encoding(
+        #[case] physical: PhysicalEncoding,
+        #[case] expected: &str,
+    ) {
+        let meta = meta(DATA, LogicalEncoding::Int(IntLogical::None), physical, 5);
+        let err = write_stream_meta(&meta, &mut Vec::new(), false, 0).unwrap_err();
+        assert_eq!(err.to_string(), expected);
     }
 
     #[test]

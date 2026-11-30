@@ -11,6 +11,8 @@ use bitvec::slice::BitSlice;
 use bitvec::vec::BitVec;
 use enum_dispatch::enum_dispatch;
 
+#[cfg(feature = "unstable-v2")]
+use crate::decoder::Alp;
 use crate::decoder::RawStream;
 use crate::utils::PresentValues;
 use crate::{DecodeState, Lazy, PropKind};
@@ -41,7 +43,7 @@ impl<'a> RawScalar<'a> {
 }
 
 /// Raw float column as read directly from the tile.
-/// Its encodings differ in how many streams they use, so it carries an encoding enum like [`RawStrings`] rather than one stream.
+/// Its encoding says how to read its one data stream.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawFloats<'a> {
     pub name: &'a str,
@@ -65,6 +67,11 @@ impl<'a> RawFloats<'a> {
 pub enum RawFloatsEncoding<'a> {
     /// One data stream, its own logical encoding saying how to read it.
     Single(RawStream<'a>),
+    /// Integers scaled by a power of ten, in one stream, with the parameters in its header.
+    ///
+    /// Requires the `unstable-v2` feature.
+    #[cfg(feature = "unstable-v2")]
+    Alp { params: Alp, data: RawStream<'a> },
 }
 
 /// Raw string column as read directly from the tile.

@@ -60,7 +60,8 @@ export type DecodeHint =
   | { kind: "f32" }
   | { kind: "f64" }
   | { kind: "bytes" }
-  | { kind: "packedBits" };
+  | { kind: "packedBits" }
+  | { kind: "alp"; e: number; f: number; base: bigint };
 
 export type DecodedBlob =
   | { kind: "numbers"; values: number[]; truncatedFrom: number | null }

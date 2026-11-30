@@ -8,11 +8,11 @@ import {
     type MltMValueSlice,
     type MltPropertyColumn,
     mValueSlice,
-} from "./columns";
-import { setOwnProp } from "./decoding/v2/binary";
-import { decodeRawTileLayers } from "./decoding/v2/layer";
-import { floatToJsonValue } from "./decoding/v2/nested";
-import { geometryStart, isTrianglesOnly, lineStart, polygonLevels } from "./featureGeometry";
+} from "./columns.ts";
+import { setOwnProp } from "./decoding/v2/binary.ts";
+import { decodeRawTileLayers } from "./decoding/v2/layer.ts";
+import { floatToJsonValue } from "./decoding/v2/nested.ts";
+import { geometryStart, isTrianglesOnly, lineStart, polygonLevels } from "./featureGeometry.ts";
 
 function propJsonValue(col: MltPropertyColumn, f: number): unknown {
     const val = columnValue(col, f);

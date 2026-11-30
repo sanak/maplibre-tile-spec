@@ -1,9 +1,13 @@
 name: hotpath relay
 
 on:
+  # zizmor: ignore[dangerous-triggers] fork PRs get no OIDC token, so this run uploads their
+  # benchmark artifact; it checks out main and only reads the artifact's numbers
   workflow_run:
     workflows: ["hotpath benchmark"]
     types: [completed]
+
+permissions: { }
 
 jobs:
   relay:
@@ -39,10 +43,11 @@ jobs:
       COMMENT_MARKER: '<!-- bench-comment:mlt-size-diff -->'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with: { persist-credentials: false }
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with: { tool: 'just' }
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v3.1.0-node20
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: size-metrics
           path: /tmp/metrics/

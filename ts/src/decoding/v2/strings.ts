@@ -1,8 +1,8 @@
-import type { MltStringPropertyColumn } from "../../columns";
-import { decodeFrontCoded } from "../frontCoding";
-import { decodeFsst } from "../fsstDecoder";
-import { type ByteReader, allocArray, allocU32, chargeBytes, decodeUtf8 } from "./binary";
-import { bitmapPopcount, normalizePresentBitmap, scatterPresent } from "./presence";
+import type { MltStringPropertyColumn } from "../../columns.ts";
+import { decodeFrontCoded } from "../frontCoding.ts";
+import { decodeFsst } from "../fsstDecoder.ts";
+import { type ByteReader, allocArray, allocU32, chargeBytes, decodeUtf8 } from "./binary.ts";
+import { bitmapPopcount, normalizePresentBitmap, scatterPresent } from "./presence.ts";
 import {
     FM_BYTES,
     FM_INT,
@@ -17,7 +17,7 @@ import {
     ST_OFF_STRING,
     decodeStreamU32,
     parseStream02,
-} from "./stream";
+} from "./stream.ts";
 
 export type RawStringsStreamSet =
     | { m: 0; lengths: ParsedStream; data: ParsedStream; n: number }

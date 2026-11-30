@@ -82,6 +82,23 @@ where
     target
 }
 
+/// Zigzag of the deltas of the deltas, both running from zero, so `[a, b, c]` becomes `[a, b - 2a, c - 2b + a]`.
+#[cfg(feature = "unstable-v2")]
+pub fn encode_zigzag_delta2<'a, T: Copy + ZigZag + WrappingSub<Output = T>>(
+    data: &[T],
+    target: &'a mut Vec<T::UInt>,
+) -> &'a [T::UInt] {
+    target.clear();
+    target.reserve(data.len());
+    let (mut prev, mut prev_delta) = (T::zero(), T::zero());
+    for &v in data {
+        let delta = v.wrapping_sub(&prev);
+        target.push(T::encode(delta.wrapping_sub(&prev_delta)));
+        (prev, prev_delta) = (v, delta);
+    }
+    target
+}
+
 /// ZigZag-decode a slice, charging `dec` for the output allocation.
 pub fn decode_zigzag<T: ZigZag>(data: &[T::UInt], dec: &mut Decoder) -> MltResult<Vec<T>> {
     dec.consume_items::<T>(data.len())?;
@@ -99,6 +116,23 @@ pub fn decode_zigzag_delta<T: Copy + ZigZag + WrappingAdd + AsPrimitive<U>, U: '
         .scan(T::zero(), |state, &v| {
             *state = state.wrapping_add(&T::decode(v));
             Some((*state).as_())
+        })
+        .collect())
+}
+
+/// Invert the zigzag deltas of the deltas by summing twice.
+pub fn decode_zigzag_delta2<T: Copy + ZigZag + WrappingAdd + AsPrimitive<U>, U: 'static + Copy>(
+    data: &[T::UInt],
+    dec: &mut Decoder,
+) -> MltResult<Vec<U>> {
+    dec.consume_items::<U>(data.len())?;
+    let (mut value, mut delta) = (T::zero(), T::zero());
+    Ok(data
+        .iter()
+        .map(|&v| {
+            delta = delta.wrapping_add(&T::decode(v));
+            value = value.wrapping_add(&delta);
+            value.as_()
         })
         .collect())
 }
@@ -161,6 +195,15 @@ mod tests {
     use super::*;
     use crate::test_helpers::{dec, starved_dec};
 
+    #[cfg(feature = "unstable-v2")]
+    #[test]
+    fn delta2_codes_the_deltas_of_the_deltas() {
+        let mut encoded = Vec::new();
+        encode_zigzag_delta2(&[10_i32, 13, 16, 20], &mut encoded);
+        let signed: Vec<i32> = encoded.iter().map(|&v| i32::decode(v)).collect();
+        assert_eq!(signed, [10, -7, 0, 1]);
+    }
+
     proptest! {
         #[test]
         fn test_zigzag_roundtrip_i64(data: Vec<i64>) {
@@ -176,6 +219,22 @@ mod tests {
             encode_zigzag_delta(&data, &mut encoded);
             let decoded: Vec<i32> = decode_zigzag_delta::<i32, i32>(&encoded, &mut dec()).unwrap();
             prop_assert_eq!(data, decoded);
+        }
+
+        #[cfg(feature = "unstable-v2")]
+        #[test]
+        fn delta2_round_trips_i32(data: Vec<i32>) {
+            let mut encoded = Vec::new();
+            encode_zigzag_delta2(&data, &mut encoded);
+            prop_assert_eq!(decode_zigzag_delta2::<i32, i32>(&encoded, &mut dec()).unwrap(), data);
+        }
+
+        #[cfg(feature = "unstable-v2")]
+        #[test]
+        fn delta2_round_trips_i64(data: Vec<i64>) {
+            let mut encoded = Vec::new();
+            encode_zigzag_delta2(&data, &mut encoded);
+            prop_assert_eq!(decode_zigzag_delta2::<i64, i64>(&encoded, &mut dec()).unwrap(), data);
         }
 
         #[test]

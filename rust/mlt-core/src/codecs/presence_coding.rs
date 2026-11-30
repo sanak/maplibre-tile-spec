@@ -1,10 +1,4 @@
-//! The two ways a v2 layer says which features have a value.
-//!
-//! A bitmap costs `ceil(N/8)` bytes whatever it holds, which is what a general-purpose
-//! compressor wants: runs of equal bytes cost it almost nothing. A tile read without one
-//! can store the bitmap [`ByteRle`](PresenceCoding::ByteRle)-coded instead, as v1 does.
-//!
-//! Both are self-delimiting given `N`, so nothing in the wire format writes a length for them.
+//! The two ways a v2 layer says which features have a value: a bitmap, or that bitmap through ORC byte RLE.
 
 use std::borrow::Cow;
 
@@ -16,7 +10,7 @@ use usize_cast::IntoUsize as _;
 
 use crate::MltError::{self, PresenceRunOverflow};
 use crate::codecs::rle::encode_byte_rle;
-use crate::decoder::{BoolLogical, RleMeta};
+use crate::decoder::BoolLogical;
 use crate::utils::take;
 use crate::{MltRefResult, MltResult};
 
@@ -38,15 +32,14 @@ impl PresenceBudget for Unmetered {
 }
 
 /// How a bitfield is stored, numbered as the `Bool` stream family numbers its logical field.
-/// A presence nibble names one as `code + 1`.
+/// A presence nibble names one as `code + 1`, and a shared bitfield's coding byte holds the code in the logical field of an encoding byte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "kebab-case")]
 #[repr(u8)]
 pub enum PresenceCoding {
     /// `ceil(N/8)` bytes, LSB-first. Bits past `N` are padding and are ignored.
     Bitmap = 0,
-    /// The `Bitmap` bytes, ORC byte-RLE coded as v1 codes its present streams.
-    /// An extension: a tile served with transport compression stores the bitmap as it is.
+    /// The bitmap's `ceil(N/8)` bytes through ORC byte RLE, ending as soon as they are all produced.
     ByteRle = 1,
 }
 
@@ -64,115 +57,122 @@ impl PresenceCoding {
         }
     }
 
-    /// The shared logical encoding of `count` bits stored in this coding.
+    /// The coding a bool stream's logical encoding names, or [`None`] for v1's header-counted byte-RLE.
     #[must_use]
-    pub(crate) fn logical(self, count: u32) -> BoolLogical {
-        match self {
-            Self::Bitmap => BoolLogical::None,
-            Self::ByteRle => BoolLogical::ByteRle(RleMeta::Interleaved {
-                num_rle_values: count,
-            }),
-        }
-    }
-
-    /// The coding a bool stream's logical encoding names.
-    #[must_use]
-    pub(crate) fn of_logical(logical: BoolLogical) -> Self {
+    pub(crate) fn of_logical(logical: BoolLogical) -> Option<Self> {
         match logical {
-            BoolLogical::None => Self::Bitmap,
-            BoolLogical::ByteRle(_) => Self::ByteRle,
+            BoolLogical::None => Some(Self::Bitmap),
+            BoolLogical::SelfDelimitedByteRle => Some(Self::ByteRle),
+            BoolLogical::ByteRle(_) => None,
         }
     }
 }
 
-/// `bits` packed LSB-first into `ceil(len/8)` bytes.
-fn bitmap(bits: &[bool]) -> Vec<u8> {
-    let mut out = vec![0; bits.len().div_ceil(8)];
-    for (i, &bit) in bits.iter().enumerate() {
-        if bit {
-            out[i / 8] |= 1 << (i % 8);
+impl From<PresenceCoding> for BoolLogical {
+    fn from(coding: PresenceCoding) -> Self {
+        match coding {
+            PresenceCoding::Bitmap => Self::None,
+            PresenceCoding::ByteRle => Self::SelfDelimitedByteRle,
         }
     }
-    out
+}
+
+/// Append `bits` to `out` as the `ceil(N/8)` bytes of a bitmap.
+fn pack_into(out: &mut Vec<u8>, bits: &[bool]) {
+    let start = out.len();
+    out.resize(start + bits.len().div_ceil(8), 0);
+    for (i, &bit) in bits.iter().enumerate() {
+        if bit {
+            out[start + i / 8] |= 1 << (i % 8);
+        }
+    }
+}
+
+/// `bits` as the `ceil(N/8)` bytes of a bitmap.
+fn packed(bits: &[bool]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    pack_into(&mut bytes, bits);
+    bytes
 }
 
 /// Write `bits` in `coding`, appending to `out`.
 pub(crate) fn write(out: &mut Vec<u8>, bits: &[bool], coding: PresenceCoding) {
     match coding {
-        PresenceCoding::Bitmap => out.extend_from_slice(&bitmap(bits)),
+        PresenceCoding::Bitmap => pack_into(out, bits),
         PresenceCoding::ByteRle => {
-            let mut coded = Vec::new();
-            out.extend_from_slice(encode_byte_rle(&bitmap(bits), &mut coded));
+            let mut encoded = Vec::new();
+            out.extend_from_slice(encode_byte_rle(&packed(bits), &mut encoded));
         }
     }
 }
 
-/// What `bits` would take in `coding`, without keeping it.
+/// What `bits` would take in `coding`, without writing it.
 #[must_use]
 pub(crate) fn size(bits: &[bool], coding: PresenceCoding) -> usize {
     match coding {
         PresenceCoding::Bitmap => bits.len().div_ceil(8),
-        PresenceCoding::ByteRle => encode_byte_rle(&bitmap(bits), &mut Vec::new()).len(),
-    }
-}
-
-/// The smallest coding among `allowed` for `bits`, ties broken toward the lowest code so that
-/// the same mask always leaves the same bytes.
-#[must_use]
-pub(crate) fn smallest(bits: &[bool], allowed: &[PresenceCoding]) -> PresenceCoding {
-    allowed
-        .iter()
-        .copied()
-        .min_by_key(|&c| (size(bits, c), c as u8))
-        .unwrap_or(PresenceCoding::Bitmap)
-}
-
-/// One run of a byte-RLE payload.
-enum ByteRun<'a> {
-    Literal(&'a [u8]),
-    Repeat(u8, usize),
-}
-
-/// Walk the byte-RLE runs that make up `num_bytes` bitmap bytes, calling `f` with each run and
-/// the bitmap offset it starts at, and return how many input bytes they took.
-/// A run that would end past `num_bytes` is an error, so the payload delimits itself exactly.
-fn walk_byte_rle<'a>(
-    input: &'a [u8],
-    num_bytes: usize,
-    count: u32,
-    mut f: impl FnMut(usize, ByteRun<'a>),
-) -> MltResult<usize> {
-    let (mut pos, mut produced) = (0usize, 0usize);
-    while produced < num_bytes {
-        let control = *input.get(pos).ok_or(MltError::UnableToTake(count))?;
-        pos += 1;
-        let (run, len) = if control >= 128 {
-            let len = usize::from(control ^ 0xFF) + 1;
-            let bytes = input
-                .get(pos..pos + len)
-                .ok_or(MltError::UnableToTake(count))?;
-            pos += len;
-            (ByteRun::Literal(bytes), len)
-        } else {
-            let len = usize::from(control) + 3;
-            let &value = input.get(pos).ok_or(MltError::UnableToTake(count))?;
-            pos += 1;
-            (ByteRun::Repeat(value, len), len)
-        };
-        if produced + len > num_bytes {
-            return Err(PresenceRunOverflow(count));
+        PresenceCoding::ByteRle => {
+            let mut encoded = Vec::new();
+            encode_byte_rle(&packed(bits), &mut encoded).len()
         }
-        f(produced, run);
-        produced += len;
     }
-    Ok(pos)
+}
+
+/// The smallest coding for `bits`, ties broken toward the lowest code so that the same
+/// mask always leaves the same bytes.
+/// Without `allow_rle` that is always [`PresenceCoding::Bitmap`].
+#[must_use]
+pub(crate) fn smallest(bits: &[bool], allow_rle: bool) -> PresenceCoding {
+    if !allow_rle {
+        return PresenceCoding::Bitmap;
+    }
+    PresenceCoding::ALL
+        .into_iter()
+        .min_by_key(|&c| (size(bits, c), c as u8))
+        .expect("ALL is not empty")
+}
+
+/// One ORC byte-RLE run, as it sits in the input.
+enum Run<'a> {
+    Literal(&'a [u8]),
+    Repeat { value: u8, copies: usize },
+}
+
+impl Run<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Run::Literal(bytes) => bytes.len(),
+            Run::Repeat { copies, .. } => *copies,
+        }
+    }
+}
+
+/// Take the next run of a Boolean RLE payload that still has `remaining` bytes to produce.
+/// A run that would produce more than that overflows the `count` features the payload covers.
+fn next_run(input: &[u8], remaining: usize, count: u32) -> MltRefResult<'_, Run<'_>> {
+    let (&control, rest) = input.split_first().ok_or(MltError::BufferUnderflow(1, 0))?;
+    let (rest, run) = if control >= 128 {
+        let len = 256 - usize::from(control);
+        let (literal, rest) = rest
+            .split_at_checked(len)
+            .ok_or_else(|| MltError::BufferUnderflow(u32::from(control ^ 0xFF) + 1, rest.len()))?;
+        (rest, Run::Literal(literal))
+    } else {
+        let (&value, rest) = rest.split_first().ok_or(MltError::BufferUnderflow(1, 0))?;
+        let copies = usize::from(control) + 3;
+        (rest, Run::Repeat { value, copies })
+    };
+    if run.len() > remaining {
+        return Err(PresenceRunOverflow(count));
+    }
+    Ok((rest, run))
 }
 
 /// Read `count` presence bits stored in `coding`, charging what it builds to `budget`.
 ///
 /// A bitmap is borrowed from the tile bytes, and needs `ceil(count/8)` of them to be there
-/// at all, so the input bounds it. A byte-RLE run of two bytes can ask for any `count` the
-/// layer declared, so the allocation is reserved before it is made rather than trusted.
+/// at all, so the input bounds it. Boolean RLE is built, and two bytes can expand to 130,
+/// so the allocation is reserved before it is made rather than trusted.
 pub(crate) fn read<'a>(
     input: &'a [u8],
     count: u32,
@@ -186,16 +186,23 @@ pub(crate) fn read<'a>(
             Ok((input, Cow::Borrowed(&bytes.view_bits::<Lsb0>()[..n])))
         }
         PresenceCoding::ByteRle => {
+            let total = n.div_ceil(8);
             budget.reserve_bits(count)?;
-            let num_bytes = n.div_ceil(8);
-            let mut plain = vec![0u8; num_bytes];
-            let used = walk_byte_rle(input, num_bytes, count, |at, run| match run {
-                ByteRun::Literal(bytes) => plain[at..at + bytes.len()].copy_from_slice(bytes),
-                ByteRun::Repeat(value, len) => plain[at..at + len].fill(value),
-            })?;
+            let mut plain = Vec::with_capacity(total.min(input.len().saturating_mul(130)));
+            let mut input = input;
+            while plain.len() < total {
+                let run: Run;
+                (input, run) = next_run(input, total - plain.len(), count)?;
+                match run {
+                    Run::Literal(bytes) => plain.extend_from_slice(bytes),
+                    Run::Repeat { value, copies } => {
+                        plain.extend(std::iter::repeat_n(value, copies));
+                    }
+                }
+            }
             let mut bits = BitVec::<u8, Lsb0>::from_vec(plain);
             bits.truncate(n);
-            Ok((&input[used..], Cow::Owned(bits)))
+            Ok((input, Cow::Owned(bits)))
         }
     }
 }
@@ -204,10 +211,18 @@ pub(crate) fn read<'a>(
 ///
 /// Every coding delimits itself, so this is how a reader finds where a stream's payload ends.
 pub(crate) fn split(input: &[u8], count: u32, coding: PresenceCoding) -> MltRefResult<'_, &[u8]> {
+    let total = count.into_usize().div_ceil(8);
     let len = match coding {
-        PresenceCoding::Bitmap => count.div_ceil(8).into_usize(),
+        PresenceCoding::Bitmap => total,
         PresenceCoding::ByteRle => {
-            walk_byte_rle(input, count.into_usize().div_ceil(8), count, |_, _| {})?
+            let mut rest = input;
+            let mut produced = 0usize;
+            while produced < total {
+                let run: Run;
+                (rest, run) = next_run(rest, total - produced, count)?;
+                produced += run.len();
+            }
+            input.len() - rest.len()
         }
     };
     let (rest, payload) = take(input, u32::try_from(len)?)?;
@@ -219,51 +234,73 @@ pub(crate) fn split(input: &[u8], count: u32, coding: PresenceCoding) -> MltRefR
 /// `payload` is exactly what [`split`] returned for `count` and `coding`.
 pub(crate) fn popcount(payload: &[u8], count: u32, coding: PresenceCoding) -> MltResult<u32> {
     let n = count.into_usize();
-    let num_bytes = n.div_ceil(8);
-    // Bits past `n` in the last byte are padding.
-    let valid = |at: usize, byte: u8| {
-        let bits = (n - at * 8).min(8);
-        (byte & (u8::MAX >> (8 - bits))).count_ones() as usize
+    let total = n.div_ceil(8);
+    let ones = |byte: u8, at: usize| {
+        let live = (n - at * 8).min(8);
+        (byte & (u8::MAX >> (8 - live))).count_ones() as usize
     };
     let bits = match coding {
+        #[expect(
+            clippy::unnecessary_lazy_evaluations,
+            reason = "an eager error is dropped on every success"
+        )]
         PresenceCoding::Bitmap => payload
-            .get(..num_bytes)
-            .ok_or(MltError::UnableToTake(count))?
+            .get(..total)
+            .ok_or_else(|| MltError::UnableToTake(count))?
             .view_bits::<Lsb0>()[..n]
             .count_ones(),
         PresenceCoding::ByteRle => {
-            let mut total = 0usize;
-            walk_byte_rle(payload, num_bytes, count, |at, run| match run {
-                ByteRun::Literal(bytes) => {
-                    for (i, &b) in bytes.iter().enumerate() {
-                        total += valid(at + i, b);
+            let mut rest = payload;
+            let mut at = 0usize;
+            let mut sum = 0usize;
+            while at < total {
+                let run: Run;
+                (rest, run) = next_run(rest, total - at, count)?;
+                sum += match &run {
+                    Run::Literal(bytes) => bytes
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &byte)| ones(byte, at + i))
+                        .sum::<usize>(),
+                    Run::Repeat { value, copies } => {
+                        (at..at + copies).map(|i| ones(*value, i)).sum::<usize>()
                     }
-                }
-                ByteRun::Repeat(value, len) => {
-                    total += (value.count_ones() as usize) * (len - 1) + valid(at + len - 1, value);
-                }
-            })?;
-            total
+                };
+                at += run.len();
+            }
+            sum
         }
     };
     Ok(u32::try_from(bits)?)
 }
 
-/// Read `bits` back out of whatever [`write`] put in, for a round-trip check.
-#[cfg(test)]
-pub(crate) fn round_trip(bits: &[bool], coding: PresenceCoding) -> Vec<bool> {
-    let mut buf = Vec::new();
-    write(&mut buf, bits, coding);
-    assert_eq!(buf.len(), size(bits, coding), "size disagrees with write");
-    let count = u32::try_from(bits.len()).unwrap();
-    let (rest, out) = read(&buf, count, coding, &mut Unmetered).unwrap();
-    assert!(rest.is_empty(), "{coding:?} left {} bytes", rest.len());
-    out.iter().by_vals().collect()
-}
-
 #[cfg(test)]
 mod tests {
+    use rstest::rstest;
+
     use super::*;
+
+    fn mask(len: usize, present: impl Fn(usize) -> bool) -> Vec<bool> {
+        (0..len).map(present).collect()
+    }
+
+    fn count_of(bits: &[bool]) -> u32 {
+        u32::try_from(bits.len()).unwrap()
+    }
+
+    fn written(bits: &[bool], coding: PresenceCoding) -> Vec<u8> {
+        let mut buf = Vec::new();
+        write(&mut buf, bits, coding);
+        buf
+    }
+
+    fn read_back(bits: &[bool], coding: PresenceCoding) -> Vec<bool> {
+        let buf = written(bits, coding);
+        assert_eq!(buf.len(), size(bits, coding), "size disagrees with write");
+        let (rest, out) = read(&buf, count_of(bits), coding, &mut Unmetered).unwrap();
+        assert_eq!(rest, [] as [u8; 0]);
+        out.iter().by_vals().collect()
+    }
 
     fn cases() -> Vec<Vec<bool>> {
         vec![
@@ -272,81 +309,148 @@ mod tests {
             vec![false],
             vec![true; 9],
             vec![false; 9],
-            // one contiguous present block, which byte-RLE is for
-            (0..1000).map(|i| (200..600).contains(&i)).collect(),
-            // a single present feature far in
-            (0..1000).map(|i| i == 777).collect(),
-            // alternating, the worst case for byte-RLE, where Bitmap wins
-            (0..64).map(|i| i % 2 == 0).collect(),
-            // ends on a present run inside the last byte
-            (0..17).map(|i| i > 12).collect(),
-            // a long mask with a few scattered bits
-            (0..4096)
-                .map(|i| matches!(i, 5 | 6 | 1000 | 3000))
-                .collect(),
+            mask(100, |i| (20..60).contains(&i)),
+            mask(1000, |i| i == 777),
+            mask(64, |i| i % 2 == 0),
+            mask(17, |i| i > 12),
+            mask(4096, |i| matches!(i, 5 | 6 | 1000 | 3000)),
+            mask(70, |i| i % 13 == 0),
+            mask(2003, |_| false),
+            mask(2003, |_| true),
+            mask(1603, |i| (i * 7 + i / 8) % 5 < 2),
         ]
     }
 
-    #[test]
-    fn every_coding_round_trips() {
-        for bits in cases() {
-            for coding in PresenceCoding::ALL {
-                assert_eq!(round_trip(&bits, coding), bits, "{coding:?} on {bits:?}");
-            }
-        }
+    #[rstest]
+    #[case::empty(vec![])]
+    #[case::one_present(vec![true])]
+    #[case::nine_absent(vec![false; 9])]
+    #[case::not_a_multiple_of_eight(mask(1003, |i| i % 13 == 0))]
+    #[case::repeat_longer_than_one_run_holds(mask(2003, |_| false))]
+    #[case::all_present_over_two_runs(mask(2003, |_| true))]
+    #[case::literal_longer_than_one_run_holds(mask(1603, |i| (i * 7 + i / 8) % 5 < 2))]
+    #[case::scattered(mask(4096, |i| matches!(i, 5 | 6 | 1000 | 3000)))]
+    fn byte_rle_round_trips(#[case] bits: Vec<bool>) {
+        assert_eq!(read_back(&bits, PresenceCoding::ByteRle), bits);
     }
 
     #[test]
-    fn smallest_is_the_smallest_allowed() {
+    fn bitmap_round_trips_every_case() {
         for bits in cases() {
-            let picked = smallest(&bits, &PresenceCoding::ALL);
+            assert_eq!(read_back(&bits, PresenceCoding::Bitmap), bits);
+        }
+    }
+
+    #[rstest]
+    #[case::repeat_past_the_bytes(&[0x00, 0xFF], 16)]
+    #[case::literal_past_the_bytes(&[0xFD, 1, 2, 3], 16)]
+    #[case::second_run_past_the_bytes(&[0xFF, 7, 0x00, 0xFF], 16)]
+    fn a_run_past_the_bytes_the_mask_covers_is_rejected(#[case] input: &[u8], #[case] count: u32) {
+        assert!(matches!(
+            read(input, count, PresenceCoding::ByteRle, &mut Unmetered),
+            Err(PresenceRunOverflow(c)) if c == count
+        ));
+        assert!(matches!(
+            split(input, count, PresenceCoding::ByteRle),
+            Err(PresenceRunOverflow(c)) if c == count
+        ));
+        assert!(matches!(
+            popcount(input, count, PresenceCoding::ByteRle),
+            Err(PresenceRunOverflow(c)) if c == count
+        ));
+    }
+
+    #[rstest]
+    #[case::no_input(&[], 8, MltError::BufferUnderflow(1, 0))]
+    #[case::repeat_without_its_value(&[0x00], 24, MltError::BufferUnderflow(1, 0))]
+    #[case::literal_short_of_its_bytes(&[0xFE, 1], 16, MltError::BufferUnderflow(2, 1))]
+    #[case::ends_before_every_byte_is_made(&[0xFF, 7], 16, MltError::BufferUnderflow(1, 0))]
+    fn a_truncated_payload_is_rejected(
+        #[case] input: &[u8],
+        #[case] count: u32,
+        #[case] expected: MltError,
+    ) {
+        let err = read(input, count, PresenceCoding::ByteRle, &mut Unmetered)
+            .err()
+            .unwrap();
+        assert_eq!(err.to_string(), expected.to_string());
+        let err = split(input, count, PresenceCoding::ByteRle).err().unwrap();
+        assert_eq!(err.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn a_short_bitmap_is_rejected() {
+        assert!(matches!(
+            read(&[0], 9, PresenceCoding::Bitmap, &mut Unmetered),
+            Err(MltError::UnableToTake(2))
+        ));
+    }
+
+    #[test]
+    fn byte_rle_hands_back_the_input_after_its_last_run() {
+        let (rest, bits) = read(
+            &[0x00, 0xFF, 0xAA, 0xBB],
+            24,
+            PresenceCoding::ByteRle,
+            &mut Unmetered,
+        )
+        .unwrap();
+        assert_eq!(
+            (rest, bits.len(), bits.count_ones()),
+            (&[0xAA, 0xBB][..], 24, 24)
+        );
+    }
+
+    #[test]
+    fn bits_past_the_count_in_the_last_byte_are_ignored() {
+        let (_, bits) = read(&[0x00, 0xFF], 20, PresenceCoding::ByteRle, &mut Unmetered).unwrap();
+        assert_eq!((bits.len(), bits.count_ones()), (20, 20));
+    }
+
+    #[test]
+    fn smallest_is_the_smallest() {
+        for bits in cases() {
+            let picked = smallest(&bits, true);
             let best = PresenceCoding::ALL
                 .into_iter()
                 .map(|c| size(&bits, c))
                 .min()
                 .unwrap();
             assert_eq!(size(&bits, picked), best, "on {bits:?}");
-            assert_eq!(
-                smallest(&bits, &[PresenceCoding::Bitmap]),
-                PresenceCoding::Bitmap
-            );
         }
     }
 
+    #[rstest]
+    #[case::all_absent(mask(4096, |_| false))]
+    #[case::all_present(mask(4096, |_| true))]
+    #[case::one_block(mask(4096, |i| (100..2000).contains(&i)))]
+    fn byte_rle_beats_a_bitmap_on_long_runs(#[case] bits: Vec<bool>) {
+        assert_eq!(smallest(&bits, true), PresenceCoding::ByteRle);
+        assert!(size(&bits, PresenceCoding::ByteRle) < size(&bits, PresenceCoding::Bitmap));
+    }
+
+    #[rstest]
+    #[case::eight_distinct_bytes(mask(64, |i| i % 8 == i / 8))]
+    #[case::scattered_bytes(mask(1603, |i| (i * 7 + i / 8) % 5 < 2))]
+    #[case::one_byte(vec![true])]
+    #[case::two_bytes(mask(16, |i| i < 3))]
+    fn a_bitmap_beats_byte_rle_on_scattered_bits(#[case] bits: Vec<bool>) {
+        assert_eq!(smallest(&bits, true), PresenceCoding::Bitmap);
+    }
+
     #[test]
-    fn a_tie_goes_to_the_lowest_code() {
+    fn an_empty_mask_ties_to_the_bitmap() {
+        assert_eq!(size(&[], PresenceCoding::Bitmap), 0);
+        assert_eq!(size(&[], PresenceCoding::ByteRle), 0);
+        assert_eq!(smallest(&[], true), PresenceCoding::Bitmap);
+    }
+
+    #[test]
+    fn a_bitmap_is_forced_when_byte_rle_is_not_allowed() {
         assert_eq!(
-            smallest(&[true], &PresenceCoding::ALL),
+            smallest(&mask(4096, |_| false), false),
             PresenceCoding::Bitmap
         );
-    }
-
-    #[test]
-    fn byte_rle_beats_a_bitmap_on_one_block() {
-        let bits: Vec<bool> = (0..4096).map(|i| (100..2000).contains(&i)).collect();
-        assert_eq!(
-            smallest(&bits, &PresenceCoding::ALL),
-            PresenceCoding::ByteRle
-        );
-    }
-
-    #[test]
-    fn byte_rle_is_v1s_byte_rle_of_the_bitmap() {
-        // 24 present values then 24 absent: three 0xFF bytes, then three 0x00 bytes.
-        let bits: Vec<bool> = (0..48).map(|i| i < 24).collect();
-        let mut buf = Vec::new();
-        write(&mut buf, &bits, PresenceCoding::ByteRle);
-        assert_eq!(buf, [0x00, 0xFF, 0x00, 0x00]);
-    }
-
-    #[test]
-    fn a_run_past_the_bitmap_is_rejected() {
-        // A repeat run of three bytes for a bitmap of two.
-        assert!(matches!(
-            read(&[0x00, 0xFF], 16, PresenceCoding::ByteRle, &mut Unmetered),
-            Err(PresenceRunOverflow(16))
-        ));
-        assert!(split(&[0x00, 0xFF], 16, PresenceCoding::ByteRle).is_err());
     }
 
     #[test]
@@ -361,11 +465,9 @@ mod tests {
     fn split_takes_exactly_what_write_made() {
         for bits in cases() {
             for coding in PresenceCoding::ALL {
-                let mut buf = Vec::new();
-                write(&mut buf, &bits, coding);
+                let mut buf = written(&bits, coding);
                 buf.extend([0xAA, 0xBB]);
-                let count = u32::try_from(bits.len()).unwrap();
-                let (rest, payload) = split(&buf, count, coding).unwrap();
+                let (rest, payload) = split(&buf, count_of(&bits), coding).unwrap();
                 assert_eq!(rest, [0xAA, 0xBB], "{coding:?} on {bits:?}");
                 assert_eq!(payload.len(), size(&bits, coding), "{coding:?} on {bits:?}");
             }
@@ -376,12 +478,10 @@ mod tests {
     fn popcount_agrees_with_read() {
         for bits in cases() {
             for coding in PresenceCoding::ALL {
-                let mut buf = Vec::new();
-                write(&mut buf, &bits, coding);
-                let count = u32::try_from(bits.len()).unwrap();
+                let buf = written(&bits, coding);
                 let expected = u32::try_from(bits.iter().filter(|&&b| b).count()).unwrap();
                 assert_eq!(
-                    popcount(&buf, count, coding).unwrap(),
+                    popcount(&buf, count_of(&bits), coding).unwrap(),
                     expected,
                     "{coding:?} on {bits:?}"
                 );
@@ -389,31 +489,26 @@ mod tests {
         }
     }
 
-    #[test]
-    fn popcount_ignores_padding_bits_past_the_count() {
-        assert_eq!(
-            popcount(&[0b1111_1111], 3, PresenceCoding::Bitmap).unwrap(),
-            3
-        );
-        // A literal run of one byte, every bit set.
-        assert_eq!(
-            popcount(&[0xFF, 0b1111_1111], 3, PresenceCoding::ByteRle).unwrap(),
-            3
-        );
-        // A repeat run of three 0xFF bytes over 20 bits.
-        assert_eq!(
-            popcount(&[0x00, 0xFF], 20, PresenceCoding::ByteRle).unwrap(),
-            20
-        );
+    #[rstest]
+    #[case::bitmap(PresenceCoding::Bitmap, &[0b1111_1111], 3)]
+    #[case::byte_rle_repeat(PresenceCoding::ByteRle, &[0x01, 0xFF], 27)]
+    #[case::byte_rle_literal(PresenceCoding::ByteRle, &[0xFE, 0xFF, 0xFF], 11)]
+    fn popcount_ignores_padding_bits_past_the_count(
+        #[case] coding: PresenceCoding,
+        #[case] payload: &[u8],
+        #[case] count: u32,
+    ) {
+        assert_eq!(popcount(payload, count, coding).unwrap(), count);
     }
 
     #[test]
-    fn split_rejects_a_truncated_payload() {
-        assert!(split(&[1], 16, PresenceCoding::Bitmap).is_err());
-        assert!(split(&[0xFE, 1], 16, PresenceCoding::ByteRle).is_err());
+    fn split_rejects_a_truncated_bitmap() {
+        assert!(matches!(
+            split(&[1], 16, PresenceCoding::Bitmap),
+            Err(MltError::UnableToTake(2))
+        ));
     }
 
-    /// Counts the bits a reader was asked to build, standing in for a real budget.
     struct Counted(u32);
     impl PresenceBudget for Counted {
         fn reserve_bits(&mut self, count: u32) -> MltResult<()> {
@@ -422,13 +517,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_tiny_payload_cannot_ask_for_a_huge_allocation_unmetered() {
-        // Two bytes naming four billion features: the budget has to hear about it
-        // before anything is allocated, or a tile of nothing OOMs the reader.
+    #[rstest]
+    #[case::two_bytes_naming_four_billion_features(&[0x00], u32::MAX)]
+    #[case::two_bytes_expanding_to_130(&[0x7F, 0x00], 1040)]
+    fn byte_rle_is_charged_to_the_budget_before_anything_is_built(
+        #[case] input: &[u8],
+        #[case] count: u32,
+    ) {
         let mut budget = Counted(0);
-        let _ = read(&[0x7F, 0], u32::MAX, PresenceCoding::ByteRle, &mut budget);
-        assert_eq!(budget.0, u32::MAX);
+        let _ = read(input, count, PresenceCoding::ByteRle, &mut budget);
+        assert_eq!(budget.0, count);
     }
 
     struct Refused;
@@ -447,14 +545,6 @@ mod tests {
         assert!(matches!(
             read(&[0xFF, 0], 8, PresenceCoding::ByteRle, &mut Refused),
             Err(MltError::MemoryLimitExceeded { requested: 8, .. })
-        ));
-    }
-
-    #[test]
-    fn a_short_bitmap_is_rejected() {
-        assert!(matches!(
-            read(&[0], 9, PresenceCoding::Bitmap, &mut Unmetered),
-            Err(MltError::UnableToTake(2))
         ));
     }
 
@@ -496,7 +586,7 @@ mod tests {
         #[hegel::test]
         fn smallest_presence_coding_is_no_larger_than_any_coding(tc: hegel::TestCase) {
             let bits = tc.draw(presence_mask());
-            let chosen = size(&bits, smallest(&bits, &PresenceCoding::ALL));
+            let chosen = size(&bits, smallest(&bits, true));
             for coding in PresenceCoding::ALL {
                 assert_eq!(chosen.min(size(&bits, coding)), chosen, "vs {coding:?}");
             }
@@ -506,14 +596,7 @@ mod tests {
         fn every_presence_coding_writes_then_reads_back_the_mask(tc: hegel::TestCase) {
             let bits = tc.draw(presence_mask());
             for coding in PresenceCoding::ALL {
-                let mut buf = Vec::new();
-                write(&mut buf, &bits, coding);
-                assert_eq!(buf.len(), size(&bits, coding), "size disagrees with write");
-                let count = u32::try_from(bits.len()).unwrap();
-                let (rest, out) = read(&buf, count, coding, &mut Unmetered).unwrap();
-                assert!(rest.is_empty(), "{coding:?} left {} bytes", rest.len());
-                let read_back: Vec<bool> = out.iter().by_vals().collect();
-                assert_eq!(read_back, bits, "{coding:?}");
+                assert_eq!(read_back(&bits, coding), bits, "{coding:?}");
             }
         }
     }

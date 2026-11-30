@@ -154,6 +154,8 @@ impl Analyze for RawFloatsEncoding<'_> {
     fn for_each_stream(&self, cb: &mut dyn FnMut(StreamMeta)) {
         match self {
             Self::Single(data) => data.for_each_stream(cb),
+            #[cfg(feature = "unstable-v2")]
+            Self::Alp { data, .. } => data.for_each_stream(cb),
         }
     }
 }

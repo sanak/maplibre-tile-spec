@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { compareWithTolerance, getTestCases } from "../../../test/synthetic/synthetic-test-utils";
-import decodeTile from "../mltDecoder";
-import { featureTablesToFeatureCollection, getGeometry } from "../vector/featureTablesToGeoJson";
-import type FeatureTable from "../vector/featureTable";
-import { encodeTile, type Feature, type FeatureGeometry, type Layer, type PropertyValue } from "./mltEncoder";
+import { compareWithTolerance, getTestCases } from "../../../test/synthetic/synthetic-test-utils/index.ts";
+import decodeTile from "../mltDecoder.ts";
+import { featureTablesToFeatureCollection, getGeometry } from "../vector/featureTablesToGeoJson.ts";
+import type FeatureTable from "../vector/featureTable.ts";
+import { encodeTile, type Feature, type FeatureGeometry, type Layer, type PropertyValue } from "./mltEncoder.ts";
 
 /**
  * Fixtures that cannot survive this round trip. Each is checked below to still *fail*, so an entry
@@ -34,6 +34,7 @@ const UNSUPPORTED: string[] = [
     "0x02/mvalues_delta_rle",
     "0x02/mvalues_f32",
     "0x02/mvalues_f64",
+    "0x02/mvalues_f64_alp",
     "0x02/mvalues_fpf",
     "0x02/mvalues_i32",
     "0x02/mvalues_i64",
@@ -68,7 +69,6 @@ const UNSUPPORTED: string[] = [
     "0x02/z_mvalues",
     "0x02/z_point",
     "0x02/z_points",
-    "0x02/z_points_hilbert",
     "0x02/z_poly_hole",
     "0x02/z_poly_hole_tes",
     "0x02/z_poly_hole_tri",

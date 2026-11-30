@@ -1,4 +1,4 @@
-import { type MltColumnLayer, type MltGeometryColumns, MltGeometryType } from "./columns";
+import { type MltColumnLayer, type MltGeometryColumns, MltGeometryType } from "./columns.ts";
 
 export type MltFeatureGeometry = MltPointGeometry | MltLineGeometry | MltPolygonGeometry | MltMeshGeometry;
 

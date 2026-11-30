@@ -11,9 +11,9 @@ import {
     type MltMValueSlice,
     type MltPropertyColumn,
     mValueSlice,
-} from "./columns";
-import { setOwnProp } from "./decoding/v2/binary";
-import { geometryStart, lineStart, meshTriangles, polygonLevels, runLength } from "./featureGeometry";
+} from "./columns.ts";
+import { setOwnProp } from "./decoding/v2/binary.ts";
+import { geometryStart, lineStart, meshTriangles, polygonLevels, runLength } from "./featureGeometry.ts";
 
 export { Point as MltPoint };
 

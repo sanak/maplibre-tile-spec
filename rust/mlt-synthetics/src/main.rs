@@ -17,7 +17,12 @@
 //! * `tri` - stores only the tessellation triangles, without the polygon outlines.
 //!   A v2-only layout, so a `*_tri` fixture has no v1 sibling.
 //! * `fs` - forces normally-empty streams to still be written, as the Java encoder used to do
-//! * `predicted` - predicted vertices, a v2-only vertex encoding, so these fixtures have no v1 sibling.
+//! * `bp` - bit-packed dictionary codes, i.e. every code in the same number of bits.
+//!   A v2-only physical layout, so the v1 sibling of each `*_bp*` fixture holds the
+//!   same codes as varints.
+//! * `sp` - shared presence, i.e. columns null on the same features share one bitfield.
+//!   A v2-only encoding, so the v1 sibling of each `*_sp*` fixture holds the same
+//!   data under a `*_same_nulls*` name instead.
 
 mod layer;
 mod writer;
@@ -29,9 +34,9 @@ use std::sync::LazyLock;
 use clap::Parser;
 use mlt_core::compact_str::CompactString;
 use mlt_core::encoder::{
-    IntEncoder as E, LogicalEncoder as L, StagedId as Id, StagedInterior, StagedLeaf, StagedList,
-    StagedMValue as M, StagedMap, StagedNested, StagedNode, StagedProperty as P, StagedStruct,
-    StagedValues as MV, StrEncoding, VertexBufferType,
+    FloatEncoding, IntEncoder as E, LogicalEncoder as L, StagedId as Id, StagedInterior,
+    StagedLeaf, StagedList, StagedMValue as M, StagedMap, StagedNested, StagedNode,
+    StagedProperty as P, StagedStruct, StagedValues as MV, StrEncoding, VertexBufferType,
 };
 use mlt_core::geo_types::{
     Coord, Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon, coord,
@@ -108,7 +113,6 @@ fn main() {
     let mut writer = SynthWriter::new(&Args::parse());
 
     generate_geometry(&mut writer);
-    generate_predicted_vertices(&mut writer);
     generate_mixed(&mut writer);
     generate_extent(&mut writer);
     generate_ids(&mut writer);
@@ -386,66 +390,6 @@ fn generate_geometry(w: &mut SynthWriter) {
         .vertex_offsets(E::delta_rle_varint())
         .geo(MultiLineString(vec![mline1, mline2]))
         .write(w, "multiline_morton");
-}
-
-/// A line of `n` vertices whose steps vary, some too far for one residual byte.
-fn wandering_line(n: usize) -> LineString<i32> {
-    const STEPS: [i32; 10] = [12, -12, 14, -14, 24, -28, 48, 12, 13, -15];
-    let (mut x, mut y) = (100, 100);
-    (0..n)
-        .map(|i| {
-            x += STEPS[i * 7 % 10];
-            y += STEPS[(i * 3 + 1) % 10];
-            c(x, y)
-        })
-        .collect()
-}
-
-fn generate_predicted_vertices(w: &mut SynthWriter) {
-    p0().predicted_vertices().write(w, "point_predicted");
-    geo_varint()
-        .geo(line1())
-        .predicted_vertices()
-        .write(w, "line_predicted");
-    geo_varint()
-        .geo(LineString::new(morton_curve()))
-        .predicted_vertices()
-        .write(w, "line_morton_curve_predicted");
-    geo_varint()
-        .geo(wandering_line(24))
-        .predicted_vertices()
-        .write(w, "line_wandering_predicted");
-    geo_varint()
-        .geo(line1())
-        .geo(wkt!(MULTILINESTRING((24 10, 42 18),(30 36, 48 52, 35 62))))
-        .predicted_vertices()
-        .write(w, "multiline_predicted");
-    // A four-vertex ring, whose last vertex completes the parallelogram.
-    geo_varint()
-        .geo(wkt!(POLYGON((10 10, 20 10, 20 20, 10 20, 10 10))))
-        .predicted_vertices()
-        .write(w, "poly_square_predicted");
-    geo_varint()
-        .geo(poly1h())
-        .predicted_vertices()
-        .write(w, "poly_hole_predicted");
-    // Two polygons whose second walks the shared wall of the first backwards, which is stored as a copy.
-    geo_varint()
-        .geo(wkt!(POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))))
-        .geo(wkt!(POLYGON((10 10, 10 0, 20 0, 20 10, 10 10))))
-        .predicted_vertices()
-        .write(w, "polys_shared_wall_predicted");
-    geo_varint()
-        .tessellate()
-        .geo(poly1h())
-        .predicted_vertices()
-        .write(w, "poly_hole_tes_predicted");
-    geo_varint()
-        .geo(P0)
-        .geo(line1())
-        .geo(poly1h())
-        .predicted_vertices()
-        .write(w, "mix_pt_line_polyh_predicted");
 }
 
 fn write_mix(w: &mut SynthWriter, current: &[usize]) {
@@ -1162,9 +1106,9 @@ fn generate_properties(w: &mut SynthWriter) {
     generate_props_i32(w);
     generate_props_u32(w);
     generate_props_u64(w);
-    generate_floats(w);
+    generate_float_codecs(w);
     generate_props_str(w);
-    generate_same_nulls(w);
+    generate_shared_presence(w);
     generate_presence_codings(w);
     generate_shared_dictionaries(w);
 }
@@ -1655,6 +1599,21 @@ fn generate_m_value_encodings(w: &mut SynthWriter) {
             M::new("val", None, MV::U32((0..300).map(|i| i % 97).collect())),
         )
         .write(w, "mvalues_fpf");
+
+    // The v2-only float encoding, which an m-value column reaches exactly as a property does.
+    m_lines()
+        .no_v1()
+        .add_m_value_float(
+            E::varint(),
+            FloatEncoding::Alp,
+            M::new(
+                "val",
+                None,
+                MV::F64(vec![-0.75, -0.5, -0.25, 0.25, 0.5, 0.75, 1.25, 2.5]),
+            ),
+        )
+        .write(w, "mvalues_f64_alp");
+
     // The string layouts, which the leading stream's extension bits name.
     m_lines()
         .no_v1()
@@ -1749,25 +1708,29 @@ fn mask_of(len: usize, present: impl Fn(usize) -> bool) -> String {
 /// One fixture per presence coding, each over a mask that coding stores smallest.
 ///
 /// The two compete by size on every column, so a mask is what picks the coding:
-/// scattered bits favor the bitmap, one block of present features favors byte-RLE.
+/// scattered bits over few features favor the bitmap, and long blocks of absent or present features favor Boolean RLE.
 ///
-/// v2 only: v1 always stores presence byte-RLE coded and nothing here would vary it.
+/// v2 only: v1 has one way of storing presence and nothing here would vary it.
 fn generate_presence_codings(w: &mut SynthWriter) {
     let e = E::varint();
 
-    // Eight features, every other one present: the whole bitmap is one byte.
+    // Eight features, every other one present. Boolean RLE would take a literal run
+    // and its byte, where the whole bitmap is one byte.
     let scattered = mask_of(8, |i| i % 2 == 0);
     masked_points(&scattered)
         .no_v1()
         .add_prop(e, P::opt_u32("val", masked(&scattered)))
         .write(w, "presence_bitmap");
 
-    // One block of present features: five byte-RLE runs against a 25-byte bitmap.
-    let block = mask_of(200, |i| (50..150).contains(&i));
-    masked_points(&block)
+    // Long blocks of absent and present features, whose 0xFF bytes outlast one 130-byte run.
+    let long_block = mask_of(2000, |i| (100..1900).contains(&i));
+    masked_points(&long_block)
         .no_v1()
-        .add_prop(e, P::opt_u32("val", masked(&block)))
-        .write(w, "presence_byte_rle");
+        .add_prop(e, P::opt_u32("val", masked(&long_block)))
+        .write(w, "presence_rle");
+
+    // One block of present features: a handful of runs against a 25-byte bitmap.
+    let block = mask_of(200, |i| (50..150).contains(&i));
 
     // Both in one layer, which is what a column-by-column choice is for:
     // a layer's columns do not agree on how their nulls are shaped.
@@ -1777,7 +1740,7 @@ fn generate_presence_codings(w: &mut SynthWriter) {
             e,
             P::opt_u32("bitmap", masked(&mask_of(200, |i| i % 2 == 0))),
         )
-        .add_prop(e, P::opt_u32("byte_rle", masked(&block)))
+        .add_prop(e, P::opt_u32("rle", masked(&block)))
         .add_prop(e, P::u32("always", vec![7; block.len()]))
         .write(w, "presence_mixed");
 
@@ -1786,20 +1749,38 @@ fn generate_presence_codings(w: &mut SynthWriter) {
     masked_points(&block)
         .no_v1()
         .add_prop(e, P::bool("flag", bools(&block)))
-        .write(w, "bool_byte_rle");
+        .write(w, "bool_rle");
+
+    // The same two codings again, this time on shared fields, which name their
+    // coding in a byte of their own rather than in a column's nibble.
+    for (name, mask) in [
+        ("presence_shared_bitmap", &scattered),
+        ("presence_shared_rle", &block),
+    ] {
+        masked_points(mask)
+            .no_v1()
+            .add_prop(e, P::opt_u32("a", masked(mask)))
+            .add_prop(e, P::opt_u32("b", masked(mask)))
+            .write(w, name);
+    }
 }
 
-/// Columns that are null on exactly the same features, each storing its own presence.
-fn generate_same_nulls(w: &mut SynthWriter) {
+/// Columns that are null on exactly the same features.
+///
+/// A v2 layer stores one bitfield for such a set and points every member at it;
+/// v1 gives each column its own presence stream, so these are the fixtures where
+/// the two formats disagree the most.
+fn generate_shared_presence(w: &mut SynthWriter) {
     let e = E::varint();
 
     let both = "x-x-";
     masked_points(both)
         .add_prop(e, P::opt_u32("a", masked(both)))
         .add_prop(e, P::opt_u32("b", masked(both)))
-        .write(w, "props_same_nulls");
+        .write_per_version(w, "props_same_nulls", "props_sp");
 
-    // Two masks interleaved, plus a mask nobody else has and a column that is never null.
+    // Two shared masks interleaved, plus a mask nobody else has and a column that
+    // is never null, so all three presence nibbles appear in one layer.
     let a = "x--x-x";
     let b = "xx---x";
     let lonely = "-x-x-x";
@@ -1811,8 +1792,9 @@ fn generate_same_nulls(w: &mut SynthWriter) {
         .add_prop(e, P::opt_u32("a3", masked(a)))
         .add_prop(e, P::opt_u32("lonely", masked(lonely)))
         .add_prop(e, P::u32("always", vec![7; a.len()]))
-        .write(w, "props_same_nulls_mixed");
+        .write_per_version(w, "props_same_nulls_mixed", "props_sp_mixed");
 
+    // The ID column shares like any other column.
     let with_id = "x-xx-";
     masked_points(with_id)
         .ids(
@@ -1820,9 +1802,10 @@ fn generate_same_nulls(w: &mut SynthWriter) {
             E::varint_with(L::None),
         )
         .add_prop(e, P::opt_u32("val", masked(with_id)))
-        .write(w, "props_same_nulls_id");
+        .write_per_version(w, "props_same_nulls_id", "props_sp_id");
 
-    // Eight pairs of columns, each pair null on the same features.
+    // Eight pairs of columns want a shared bitfield but only seven fit in the
+    // layout byte, so the last pair keeps its own.
     let masks: Vec<String> = (0..8)
         .map(|i| {
             let mut mask = vec![b'-'; 9];
@@ -1837,18 +1820,20 @@ fn generate_same_nulls(w: &mut SynthWriter) {
             .add_prop(e, P::opt_u32(format!("a{i}"), masked(mask)))
             .add_prop(e, P::opt_u32(format!("b{i}"), masked(mask)));
     }
-    layer.write(w, "props_same_nulls_max");
+    layer.write_per_version(w, "props_same_nulls_max", "props_sp_max");
 
-    // A shared dictionary's children are each null on their own features.
+    // A shared dictionary holds no values of its own, but each of its children is
+    // null on its own features, so each shares a bitfield like any other column.
     masked_points(a)
         .add_shared_dict(
             SharedDict::new("name:", StrEncoding::Plain)
                 .opt("de", E::varint(), masked_strings(a))
                 .opt("en", E::varint(), masked_strings(a)),
         )
-        .write(w, "props_shared_dict_same_nulls");
+        .write_per_version(w, "props_shared_dict_same_nulls", "props_shared_dict_sp");
 
-    // The dictionary sits between two plain columns. `fr` is never null.
+    // The dictionary sits between two plain columns, so a child's mask is shared with
+    // one before it and one after it. `fr` is never null and shares nothing.
     masked_points(a)
         .add_prop(e, P::opt_u32("before", masked(a)))
         .add_shared_dict(
@@ -1858,15 +1843,24 @@ fn generate_same_nulls(w: &mut SynthWriter) {
                 .col("fr", E::varint(), always_strings(a.len())),
         )
         .add_prop(e, P::opt_u32("after", masked(b)))
-        .write(w, "props_shared_dict_same_nulls_mixed");
+        .write_per_version(
+            w,
+            "props_shared_dict_same_nulls_mixed",
+            "props_shared_dict_sp_mixed",
+        );
 
+    // Only one child has this mask, so it keeps its own bitfield rather than a slot.
     masked_points(a)
         .add_shared_dict(
             SharedDict::new("name:", StrEncoding::Plain)
                 .opt("de", E::varint(), masked_strings(a))
                 .opt("en", E::varint(), masked_strings(lonely)),
         )
-        .write(w, "props_shared_dict_same_nulls_lonely");
+        .write_per_version(
+            w,
+            "props_shared_dict_same_nulls_lonely",
+            "props_shared_dict_sp_lonely",
+        );
 }
 
 /// The two long values a dictionary is for, alternating, with nulls where `mask` says.
@@ -2020,65 +2014,74 @@ fn generate_props_u64(w: &mut SynthWriter) {
         .write(w, "props_u64_delta_rle");
 }
 
-/// Float columns over value shapes a float codec would care about, stored raw in both versions.
+/// Raw v1 float columns, and the same kind of data under the v2-only ALP encoding, pinned.
 ///
+/// v1 cannot express ALP, so its sibling holds the same values raw under a name describing the data.
 /// The macro runs the same set for both float widths so neither can drift ahead of the other.
-fn generate_floats(w: &mut SynthWriter) {
+fn generate_float_codecs(w: &mut SynthWriter) {
     let e = E::varint();
 
-    macro_rules! float_fixtures {
+    macro_rules! float_codec_fixtures {
         ($name:literal, $ty:ty, $val:path, $opt:path) => {
             points(6)
-                .add_prop(e, $val("val", vec![1.5, 2.5, 1.5, 1.5, 2.5, 3.5]))
-                .write_per_version(
-                    w,
-                    concat!("prop_", $name, "_repeated_np-rust"),
-                    concat!("prop_", $name, "_repeated_np"),
-                );
-            points(6)
-                .add_prop(
+                .no_v2()
+                .add_prop_float(
                     e,
+                    FloatEncoding::None,
+                    $val("val", vec![1.5, 2.5, 1.5, 1.5, 2.5, 3.5]),
+                )
+                .write(w, concat!("prop_", $name, "_repeated_np-rust"));
+            points(6)
+                .no_v2()
+                .add_prop_float(
+                    e,
+                    FloatEncoding::None,
                     $opt(
                         "val",
                         vec![Some(1.5), None, Some(2.5), Some(1.5), None, Some(2.5)],
                     ),
                 )
-                .write_per_version(
-                    w,
-                    concat!("prop_", $name, "_repeated-rust"),
-                    concat!("prop_", $name, "_repeated"),
-                );
+                .write(w, concat!("prop_", $name, "_repeated-rust"));
             points(4)
-                .add_prop(e, $val("val", vec![0.0, -0.0, 0.0, -0.0]))
-                .write_per_version(
-                    w,
-                    concat!("prop_", $name, "_zeros_np-rust"),
-                    concat!("prop_", $name, "_zeros_np"),
-                );
+                .no_v2()
+                .add_prop_float(
+                    e,
+                    FloatEncoding::None,
+                    $val("val", vec![0.0, -0.0, 0.0, -0.0]),
+                )
+                .write(w, concat!("prop_", $name, "_zeros_np-rust"));
             points(4)
-                .add_prop(e, $val("val", vec![<$ty>::NAN, 7.5, <$ty>::NAN, 7.5]))
-                .write_per_version(
-                    w,
-                    concat!("prop_", $name, "_nan_repeated_np-rust"),
-                    concat!("prop_", $name, "_nan_repeated_np"),
-                );
+                .no_v2()
+                .add_prop_float(
+                    e,
+                    FloatEncoding::None,
+                    $val("val", vec![<$ty>::NAN, 7.5, <$ty>::NAN, 7.5]),
+                )
+                .write(w, concat!("prop_", $name, "_nan_repeated_np-rust"));
             points(6)
-                .add_prop(e, $val("val", vec![1.5, 2.5, 3.5, 4.5, 5.5, 6.5]))
-                .write_per_version(
-                    w,
-                    concat!("prop_", $name, "_distinct_np-rust"),
-                    concat!("prop_", $name, "_distinct_np"),
-                );
+                .no_v2()
+                .add_prop_float(
+                    e,
+                    FloatEncoding::None,
+                    $val("val", vec![1.5, 2.5, 3.5, 4.5, 5.5, 6.5]),
+                )
+                .write(w, concat!("prop_", $name, "_distinct_np-rust"));
+
             points(6)
-                .add_prop(e, $val("val", vec![-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]))
+                .add_prop_float(
+                    e,
+                    FloatEncoding::Alp,
+                    $val("val", vec![-0.75, -0.5, -0.25, 0.25, 0.5, 0.75]),
+                )
                 .write_per_version(
                     w,
                     concat!("prop_", $name, "_decimals_np-rust"),
-                    concat!("prop_", $name, "_decimals_np"),
+                    concat!("prop_", $name, "_alp_np"),
                 );
             points(6)
-                .add_prop(
+                .add_prop_float(
                     e,
+                    FloatEncoding::Alp,
                     $opt(
                         "val",
                         vec![Some(-0.75), None, Some(0.25), Some(1.5), None, Some(-2.25)],
@@ -2087,31 +2090,36 @@ fn generate_floats(w: &mut SynthWriter) {
                 .write_per_version(
                     w,
                     concat!("prop_", $name, "_decimals-rust"),
-                    concat!("prop_", $name, "_decimals"),
+                    concat!("prop_", $name, "_alp"),
                 );
             points(6)
-                .add_prop(e, $val("val", vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0]))
+                .add_prop_float(
+                    e,
+                    FloatEncoding::Alp,
+                    $val("val", vec![0.0, 1.0, 2.0, 3.0, 4.0, 5.0]),
+                )
                 .write_per_version(
                     w,
                     concat!("prop_", $name, "_whole_np-rust"),
-                    concat!("prop_", $name, "_whole_np"),
+                    concat!("prop_", $name, "_alp_whole_np"),
                 );
         };
     }
 
-    float_fixtures!("f32", f32, P::f32, P::opt_f32);
-    float_fixtures!("f64", f64, P::f64, P::opt_f64);
+    float_codec_fixtures!("f32", f32, P::f32, P::opt_f32);
+    float_codec_fixtures!("f64", f64, P::f64, P::opt_f64);
 
-    // Far from zero, so only a frame of reference would keep scaled integers narrow.
+    // Long enough for FastPFOR to beat varint, and far enough from zero that only the
+    // frame of reference keeps the offsets narrow. The short fixtures above reach neither.
     let elevations: Vec<f64> = (0..300)
         .map(|i| 52_500_000.0 + f64::from(i % 97) * 0.25)
         .collect();
     points(300)
-        .add_prop(e, P::f64("val", elevations))
+        .add_prop_float(e, FloatEncoding::Alp, P::f64("val", elevations))
         .write_per_version(
             w,
             "prop_f64_offset_decimals_np-rust",
-            "prop_f64_offset_decimals_np",
+            "prop_f64_alp_offset_np",
         );
 }
 
@@ -2254,22 +2262,21 @@ fn generate_props_str(w: &mut SynthWriter) {
             "props_str_fsst_front_dict_nulls",
         );
 
-    // Three dictionary entries in shuffled order, so no run or delta of codes helps.
+    // Three dictionary entries, so a code fits in two bits and the six of them
+    // cross a byte boundary and leave a partial one.
+    // The order is shuffled, since a run or a delta of codes would say nothing about packing.
+    // v1 has no code for bit packing, so its sibling holds the same codes as varints.
     let shuffled = || [1, 3, 2, 3, 1, 2].map(prefixed);
     six_points()
-        .add_prop_str_dict(e, e, P::str("val", shuffled()))
+        .add_prop_str_dict(e, E::bitpacked(), P::str("val", shuffled()))
         .write_per_version(
             w,
             "props_offset_str_shuffled_np-rust",
-            "props_str_dict_shuffled_np",
+            "props_str_dict_bp_np",
         );
     six_points()
-        .add_prop_str_dict(e, e, P::opt_str("val", shuffled().map(Some)))
-        .write_per_version(
-            w,
-            "props_offset_str_shuffled-rust",
-            "props_str_dict_shuffled",
-        );
+        .add_prop_str_dict(e, E::bitpacked(), P::opt_str("val", shuffled().map(Some)))
+        .write_per_version(w, "props_offset_str_shuffled-rust", "props_str_dict_bp");
 }
 
 fn generate_shared_dictionaries(w: &mut SynthWriter) {
@@ -2530,16 +2537,18 @@ fn generate_shared_dictionaries(w: &mut SynthWriter) {
         .no_v2()
         .write(w, "props_shared_dict_presence_variants");
 
-    // Each child's codes are a stream of its own, over the one dictionary.
+    // Each child's codes are a stream of its own, so one can pack them into two bits
+    // each while the other writes a varint apiece.
+    // The corpus lengths follow the first child's encoder, keeping this fixture about the codes.
     let zone = |i: usize| format!("{}_zone_{i}", "A".repeat(28));
     let cycle = move |offset: usize| (0..6).map(move |i| zone((i + offset) % 3));
     points(6)
         .add_shared_dict(
             SharedDict::new("name:", StrEncoding::Plain)
                 .col("de", E::varint(), cycle(0))
-                .col("en", E::varint(), cycle(1)),
+                .col("en", E::bitpacked(), cycle(1)),
         )
-        .write_per_version(w, "props_shared_dict_codes-rust", "props_shared_dict_codes");
+        .write_per_version(w, "props_shared_dict_codes-rust", "props_shared_dict_bp");
 }
 
 /// Elevations above mean sea level on a grid of 10^-1 m.
@@ -2585,13 +2594,6 @@ fn generate_z(w: &mut SynthWriter) {
         .geo(poly1h())
         .z(-1, decimetres(&[40, 41, 42, 10, 11, 12]))
         .write(w, "z_poly_hole_tri");
-    // P0 repeats at the same height and P1 at two, so the dictionary holds four triples.
-    geo_varint()
-        .geos([P0, P1, P0, P1, P2])
-        .vertex_buffer_type(VertexBufferType::Hilbert)
-        .vertex_offsets(E::varint())
-        .z(-1, decimetres(&[5, 6, 5, 7, 8]))
-        .write(w, "z_points_hilbert");
     // The same line twice, its z read from sea level and from the terrain under each vertex.
     geo_varint()
         .geo(line1())

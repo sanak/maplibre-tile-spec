@@ -1,4 +1,4 @@
-import { type ByteReader, allocU8, readBytes, readU8 } from "./binary";
+import { type ByteReader, allocU8, readBytes, readU8 } from "./binary.ts";
 
 export const PRES_BITMAP = 0;
 export const PRES_BYTE_RLE = 1;

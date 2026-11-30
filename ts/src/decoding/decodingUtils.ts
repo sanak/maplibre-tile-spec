@@ -1,8 +1,8 @@
-import type IntWrapper from "./intWrapper";
-import { VectorType } from "../vector/vectorType";
-import type BitVector from "../vector/flat/bitVector";
-import { decodeStreamMetadata } from "../metadata/tile/streamMetadataDecoder";
-import { unpackNullableBoolean, unpackNullable } from "./unpackNullableUtils";
+import type IntWrapper from "./intWrapper.ts";
+import { VectorType } from "../vector/vectorType.ts";
+import type BitVector from "../vector/flat/bitVector.ts";
+import { decodeStreamMetadata } from "../metadata/tile/streamMetadataDecoder.ts";
+import { unpackNullableBoolean, unpackNullable } from "./unpackNullableUtils.ts";
 
 export function skipColumn(numStreams: number, tile: Uint8Array, offset: IntWrapper) {
     //TODO: add size of column in Mlt for fast skipping
@@ -123,7 +123,7 @@ export function decodeUint64sLE(encodedValues: Uint8Array, pos: IntWrapper, numV
 }
 
 const TEXT_DECODER_MIN_LENGTH = 12;
-const utf8TextDecoder = new TextDecoder();
+const utf8TextDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 // Source: https://github.com/mapbox/pbf/issues/106
 export function decodeString(buf: Uint8Array, pos: number, end: number): string {

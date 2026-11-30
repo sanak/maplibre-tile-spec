@@ -1,8 +1,8 @@
 import Point from "@mapbox/point-geometry";
-import { FlatGeometryVector } from "./flatGeometryVector";
-import type { CoordinatesArray } from "./geometryVector";
-import type { TopologyVector } from "./topologyVector";
-import { VertexBufferType } from "./vertexBufferType";
+import { FlatGeometryVector } from "./flatGeometryVector.ts";
+import type { CoordinatesArray } from "./geometryVector.ts";
+import type { TopologyVector } from "./topologyVector.ts";
+import { VertexBufferType } from "./vertexBufferType.ts";
 
 export abstract class GpuVector implements Iterable<CoordinatesArray> {
     protected constructor(

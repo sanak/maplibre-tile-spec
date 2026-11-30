@@ -1,6 +1,6 @@
-import { GpuVector } from "./gpuVector";
-import type { TopologyVector } from "./topologyVector";
-import { VertexBufferType } from "./vertexBufferType";
+import { GpuVector } from "./gpuVector.ts";
+import type { TopologyVector } from "./topologyVector.ts";
+import { VertexBufferType } from "./vertexBufferType.ts";
 
 export function createConstGpuVector(
     numGeometries: number,

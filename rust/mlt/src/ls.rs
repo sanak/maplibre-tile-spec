@@ -182,8 +182,12 @@ fn stream_token(stream: StreamType) -> &'static str {
 fn physical_token(physical: PhysicalEncoding) -> Option<&'static str> {
     let token = match physical {
         PhysicalEncoding::None => return None,
-        PhysicalEncoding::FastPFor(FastPForKind::Block256Be) => "fastpfor[256be]",
+        PhysicalEncoding::FastPFor(kind) => match kind {
+            FastPForKind::Block256Be => "fastpfor[256be]",
+            FastPForKind::Block128Le => "fastpfor[128le]",
+        },
         PhysicalEncoding::VarInt => "varint",
+        PhysicalEncoding::BitPacked => "bit-packed",
     };
     Some(token)
 }
@@ -193,11 +197,12 @@ fn logical_token(logical: StatLogicalCodec) -> Option<&'static str> {
     Some(match logical {
         StatLogicalCodec::None => return None,
         StatLogicalCodec::Delta => "delta",
+        StatLogicalCodec::Delta2 => "delta2",
         StatLogicalCodec::DeltaRle => "delta-rle",
         StatLogicalCodec::Rle => "rle",
         StatLogicalCodec::ComponentwiseDelta => "componentwise-delta",
         StatLogicalCodec::MortonDelta => "morton-delta",
-        StatLogicalCodec::Predicted => "predicted",
+        StatLogicalCodec::Alp => "alp",
     })
 }
 
@@ -375,9 +380,8 @@ pub fn na(v: Option<String>) -> String {
 /// holds: that keeps the shape its own consumers need, while this is the one flat
 /// surface a facet filter reads.
 ///
-/// TODO: a `presence` axis (bitmap / runs / indices / shared) belongs here, but
-/// `RawPresence` collapses `Runs` and `Indices` into one variant and does not record
-/// whether a bitfield was inline or shared, so the coding is lost during parsing.
+/// TODO: a `presence` axis (bitmap / byte-rle / shared) belongs here, but `RawPresence`
+/// does not record whether a bitfield was inline or shared, so the coding is lost during parsing.
 /// Reporting it needs the coding retained in `mlt-core`'s v2 parse path first.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -956,11 +960,12 @@ type StreamStat = (StreamType, PhysicalEncoding, StatLogicalCodec);
 pub enum StatLogicalCodec {
     None,
     Delta,
+    Delta2,
     DeltaRle,
     ComponentwiseDelta,
     Rle,
     MortonDelta,
-    Predicted,
+    Alp,
 }
 
 impl From<LogicalEncoding> for StatLogicalCodec {
@@ -974,14 +979,14 @@ impl From<LogicalEncoding> for StatLogicalCodec {
             LE::Int(IntLogical::Delta) | LE::Vertex(VertexLogical::Delta) => Self::Delta,
             LE::Int(IntLogical::DeltaRle(_)) => Self::DeltaRle,
             LE::Vertex(VertexLogical::ComponentwiseDelta) => Self::ComponentwiseDelta,
-            LE::Int(IntLogical::Rle(_)) | LE::Bool(BoolLogical::ByteRle(_)) => Self::Rle,
+            LE::Int(IntLogical::Rle(_))
+            | LE::Bool(BoolLogical::ByteRle(_) | BoolLogical::SelfDelimitedByteRle) => Self::Rle,
             LE::Vertex(VertexLogical::MortonDelta(_)) => Self::MortonDelta,
-            LE::Vertex(VertexLogical::Predicted) => Self::Predicted,
+            LE::Float(FloatLogical::Alp(_)) => Self::Alp,
+            LE::Int(IntLogical::Delta2) => Self::Delta2,
             // z is the extension bit, not a codec: report the codec the triples use,
             // and leave the step to the `zStep` facet.
             LE::Vertex(VertexLogical::Xyz(_, xyz)) => match xyz {
-                XyzLogical::None => Self::None,
-                XyzLogical::Delta => Self::Delta,
                 XyzLogical::ComponentwiseDelta => Self::ComponentwiseDelta,
             },
         }

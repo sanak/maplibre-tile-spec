@@ -51,19 +51,22 @@ use usize_cast::IntoUsize as _;
 
 use crate::LazyParsed::Raw;
 use crate::MltError::{BufferUnderflow, MissingLayerName, TrailingLayerData};
-use crate::codecs::presence_coding;
+use crate::codecs::presence_coding::{self, PresenceCoding};
 use crate::codecs::varint::parse_varint;
 use crate::decoder::mvalue::RawMValueData;
 use crate::decoder::nested::parse_nested;
 use crate::decoder::stream::header02;
-use crate::decoder::stream::header02::{Count02, HAS_EXPLICIT_COUNT, StrLayout, StreamCtx02};
+use crate::decoder::stream::header02::{
+    Count02, HAS_EXPLICIT_COUNT, StrLayout, StreamCtx02, shared_coding,
+};
 use crate::decoder::{
     Column02, ColumnCounts, ColumnKind02, ColumnType02, DataType02, Decoder, DictLayout,
-    DictionaryType, GeoLayout, GeoTypes, GeometryType, Id, IdWidth02, IndexBase, Layer01, Layer02,
-    LayerBytes, LayerHeader02, LayerLayout, LengthType, MValues, Nested, Presence02, RawFloats,
-    RawFsstData, RawGeometry, RawId, RawIdValue, RawMValue, RawPlainData, RawPresence, RawProperty,
-    RawScalar, RawSharedDict, RawSharedDictEncoding, RawSharedDictItem, RawStrings,
-    RawStringsEncoding, SharedDictKind, ValueType02, ValuesColumn02,
+    DictionaryType, FloatLogical, GeoLayout, GeoTypes, GeometryType, Id, IdWidth02, IndexBase,
+    Layer01, Layer02, LayerBytes, LayerHeader02, LayerLayout, LengthType, LogicalEncoding, MValues,
+    Nested, Presence02, RawFloats, RawFloatsEncoding, RawFsstData, RawGeometry, RawId, RawIdValue,
+    RawMValue, RawPlainData, RawPresence, RawProperty, RawScalar, RawSharedDict,
+    RawSharedDictEncoding, RawSharedDictItem, RawStream, RawStrings, RawStringsEncoding,
+    SharedDictKind, ValueType02, ValuesColumn02,
 };
 use crate::tile::{ColumnRole, Extent, reject_taken_name};
 use crate::utils::{SetOptionOnce as _, parse_string, parse_u8};
@@ -93,10 +96,21 @@ pub(crate) fn check_vertex_layout(
 ) -> MltResult<()> {
     use crate::decoder::{LogicalEncoding, VertexLogical};
 
-    match (layout == GeoLayout::Meshes, meta.encoding.logical) {
-        (true, LogicalEncoding::Vertex(VertexLogical::Xyz(..))) | (false, _) => Ok(()),
-        (true, _) => Err(MltError::MeshWithoutZ),
+    let logical = meta.encoding.logical;
+    if layout == GeoLayout::Meshes
+        && !matches!(logical, LogicalEncoding::Vertex(VertexLogical::Xyz(..)))
+    {
+        return Err(MltError::MeshWithoutZ);
     }
+    if layout.is_dict()
+        && !matches!(
+            logical,
+            LogicalEncoding::Vertex(VertexLogical::MortonDelta(_))
+        )
+    {
+        return Err(MltError::VertexDictionaryNotMorton(layout.into()));
+    }
+    Ok(())
 }
 
 /// Parse a v2 layer body (the bytes after the `tag = 2` byte).
@@ -117,7 +131,8 @@ pub(crate) fn parse_layer02<'a>(
     let layout = LayerLayout::parse(layout_byte)?;
     check_header_layout(header, layout)?;
 
-    let cols = LayerCols { feature_count };
+    // ── Shared presence bitfields ─────────────────────────────────────────
+    let (input, cols) = parse_shared_presence(input, layout, feature_count, parser)?;
 
     // ── Geometry section ──────────────────────────────────────────────────
     let (rest, geometry) = parse_geometry(input, header, layout.geometry, feature_count, parser)?;
@@ -144,7 +159,7 @@ pub(crate) fn parse_layer02<'a>(
         let before = input.len();
         let typ_byte;
         (input, typ_byte) = parse_u8(input)?;
-        let typ = match Column02::parse(typ_byte)? {
+        let typ = match cols.column(typ_byte)? {
             Column02::SharedDict(kind) => {
                 let shared_dict;
                 (input, shared_dict) = parse_shared_dict02(input, kind, &cols, parser)?;
@@ -268,6 +283,10 @@ fn reject_column_name(
 /// Every column of values is one of these, and a column of any of the ten value
 /// types is one of them, so both the properties and the m-values of a layer are
 /// built from it without either having to name a type the other holds.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "boxing the string streams would add an allocation per string column"
+)]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ColumnValues<'a> {
     Bool(RawScalar<'a>),
@@ -330,7 +349,7 @@ impl<'a> From<ColumnValues<'a>> for RawMValueData<'a> {
 fn parse_column_header<'a>(
     input: &'a [u8],
     typ: ColumnType02,
-    cols: &LayerCols,
+    cols: &LayerCols<'a>,
     parser: &mut Parser,
 ) -> MltResult<(&'a [u8], &'a str, RawPresence<'a>)> {
     let (input, name) = if typ.data.has_name() {
@@ -375,15 +394,12 @@ pub(super) fn parse_column_values<'a>(
             (input, ColumnValues::$type(scalar))
         }};
     }
-    /// Read the stream a float column of `$type` holds.
+    /// Read the one data stream a float column of `$type` holds.
     macro_rules! floats {
         ($type:ident) => {{
             let ctx = StreamCtx02::Property(DataType02::$type);
             let (input, data) = header02::parse_stream(input, ctx, count, parser)?;
-            (
-                input,
-                ColumnValues::$type(RawFloats::single(name, presence, data)),
-            )
+            (input, ColumnValues::$type(raw_floats(name, presence, data)))
         }};
     }
     Ok(match values {
@@ -417,7 +433,7 @@ fn parse_m_values<'a>(
     mut input: &'a [u8],
     count: u32,
     meshes: bool,
-    cols: &LayerCols,
+    cols: &LayerCols<'a>,
     column_names: &mut Vec<(Cow<'a, str>, ColumnRole)>,
     parser: &mut Parser,
 ) -> MltRefResult<'a, Vec<crate::decoder::MValueColumn<'a, Lazy>>> {
@@ -432,7 +448,7 @@ fn parse_m_values<'a>(
     for _ in 0..count {
         let typ_byte;
         (input, typ_byte) = parse_u8(input)?;
-        let column = ValuesColumn02::parse_m_value(typ_byte)?;
+        let column = ValuesColumn02::parse_m_value(typ_byte, cols.shared_count()?)?;
         let scope = if meshes {
             let scope_byte;
             (input, scope_byte) = parse_u8(input)?;
@@ -463,13 +479,31 @@ fn parse_m_values<'a>(
     Ok((input, m_values))
 }
 
+/// Finish a float column, taking the ALP parameters out of its data stream's header.
+fn raw_floats<'a>(name: &'a str, presence: RawPresence<'a>, data: RawStream<'a>) -> RawFloats<'a> {
+    let encoding = match data.meta.encoding.logical {
+        LogicalEncoding::Float(FloatLogical::Alp(params)) => {
+            RawFloatsEncoding::Alp { params, data }
+        }
+        LogicalEncoding::Float(FloatLogical::None)
+        | LogicalEncoding::Int(_)
+        | LogicalEncoding::Bool(_)
+        | LogicalEncoding::Vertex(_) => RawFloatsEncoding::Single(data),
+    };
+    RawFloats {
+        name,
+        presence,
+        encoding,
+    }
+}
+
 /// Parse a shared-dictionary column: its corpus, then the children that index into it.
 ///
 /// Each child carries its own presence nibble and offsets stream.
 fn parse_shared_dict02<'a>(
     input: &'a [u8],
     kind: SharedDictKind,
-    cols: &LayerCols,
+    cols: &LayerCols<'a>,
     parser: &mut Parser,
 ) -> MltRefResult<'a, RawSharedDict<'a>> {
     let (input, name) = parse_string(input)?;
@@ -514,7 +548,7 @@ fn parse_shared_dict02<'a>(
     for _ in 0..child_count {
         let child_byte;
         (input, child_byte) = parse_u8(input)?;
-        let child_typ = ColumnType02::parse(child_byte)?;
+        let child_typ = cols.column_type(child_byte)?;
         if child_typ.data != DataType02::Str {
             return Err(MltError::ParsingColumnType(child_byte));
         }
@@ -613,13 +647,31 @@ pub(super) fn parse_strings<'a>(
 }
 
 /// What every column of a layer reads its type byte, presence bitfield and value counts against.
-struct LayerCols {
+struct LayerCols<'a> {
+    /// The layer's shared presence bitfields, which columns point into by index.
+    shared: Vec<RawPresence<'a>>,
     feature_count: u32,
 }
 
-impl LayerCols {
-    /// Resolve a column's presence nibble into the bits that describe its nulls.
-    fn presence<'a>(
+impl<'a> LayerCols<'a> {
+    /// How many shared bitfields the layer declared, capped at [`LayerLayout::MAX_SHARED_PRESENCE`].
+    fn shared_count(&self) -> MltResult<u8> {
+        Ok(u8::try_from(self.shared.len())?)
+    }
+
+    /// Read a column type byte as the shape its data type nibble names.
+    fn column(&self, byte: u8) -> MltResult<Column02> {
+        Column02::parse(byte, self.shared_count()?)
+    }
+
+    /// Read a column type byte that has to name a column of values.
+    fn column_type(&self, byte: u8) -> MltResult<ColumnType02> {
+        ColumnType02::parse(byte, self.shared_count()?)
+    }
+
+    /// Resolve a column's presence nibble into the bits that describe its nulls,
+    /// consuming the column's own bitfield only when it has one.
+    fn presence(
         &self,
         typ: ColumnType02,
         input: &'a [u8],
@@ -632,6 +684,12 @@ impl LayerCols {
                     presence_coding::read(input, self.feature_count, coding, parser)?;
                 Ok((input, RawPresence::from_bits(bits)))
             }
+            // `ColumnType02::parse` rejected any index past the declared count.
+            Presence02::Shared(index) => self
+                .shared
+                .get(usize::from(index))
+                .map(|bits| (input, bits.clone()))
+                .ok_or_else(|| MltError::ParsingColumnType(typ.to_byte())),
         }
     }
 
@@ -644,6 +702,44 @@ impl LayerCols {
             RawPresence::AllPresent | RawPresence::Stream(_) => self.feature_count,
         })
     }
+}
+
+/// Parse the layer's shared presence bitfields: `shared_presence` back-to-back
+/// bitfields, each headed by the byte naming its coding when the layout says so.
+///
+/// The layout byte caps the count at [`LayerLayout::MAX_SHARED_PRESENCE`], so this
+/// allocates nothing worth charging to the parser's budget.
+fn parse_shared_presence<'a>(
+    input: &'a [u8],
+    layout: LayerLayout,
+    feature_count: u32,
+    parser: &mut Parser,
+) -> MltRefResult<'a, LayerCols<'a>> {
+    let mut input = input;
+    let mut shared = Vec::with_capacity(usize::from(layout.shared_presence));
+    for _ in 0..layout.shared_presence {
+        #[expect(
+            clippy::unnecessary_lazy_evaluations,
+            reason = "an eager error is dropped on every success"
+        )]
+        let coding = if layout.shared_coded {
+            let byte;
+            (input, byte) = parse_u8(input)?;
+            shared_coding(byte).ok_or_else(|| MltError::PresenceCodingByte(byte))?
+        } else {
+            PresenceCoding::Bitmap
+        };
+        let bits;
+        (input, bits) = presence_coding::read(input, feature_count, coding, parser)?;
+        shared.push(RawPresence::from_bits(bits));
+    }
+    Ok((
+        input,
+        LayerCols {
+            shared,
+            feature_count,
+        },
+    ))
 }
 
 /// Parse the geometry section: the streams the layer layout declares, in its fixed order.

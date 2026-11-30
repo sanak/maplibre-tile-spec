@@ -18,12 +18,12 @@ This page defines what the bytes after the header mean.
 ## Integer Words
 
 Most of MLT is integers.
-Lengths, offsets, ids, dictionary codes, geometry topology and the vertex buffer are all streams of integer words.
+Lengths, offsets, ids, dictionary codes, geometry topology and the vertex buffer are all streams of integer words, and so are the scaled integers of a [framed, exception-free ALP](#alp) float column.
 
 An integer stream is decoded in two steps.
 The **physical** encoding turns the payload bytes into a sequence of unsigned words.
 The **logical** encoding turns those words into the values.
-A stream of `Int64`, `UInt64` or `LongId` values has 64-bit words.
+A stream of `Int64`, `UInt64` or `LongId` values has 64-bit words, and so does a [framed, exception-free ALP](#alp) offset stream.
 Every other integer stream has 32-bit words.
 
 ```
@@ -99,55 +99,97 @@ A 32-bit word takes 1 to 5 bytes and a 64-bit word 1 to 10.
 This is the unsigned varint of [Protocol Buffers](https://protobuf.dev/programming-guides/encoding/#varints) and the length prefix every MLT header uses.
 Signed values go through [zigzag](#zigzag) first, where the logical encoding says so.
 
+### Bit Packing <span class="experimental"></span> {#bit-packing}
+
+Every word is stored in the same number of bits, the bit width of the largest value.
+
+[View example](inspector/app/?fixture=0x02%2Fprops_str_dict_bp_np.mlt&at=codes){target=_blank .inspector-example} - dictionary codes `0` to `2`, each in two bits.
+
+Bit packing stands in for the whole physical step: the words come straight out of the packed bits, and only [zigzag](#zigzag) on a signed stream is applied to them.
+
+```
+payload := [u8 width]                        1-32
+           [u8 packed[ceil(count * width / 8)]]
+```
+
+Words are laid out LSB-first, end to end, so word `i` occupies bits `i * width` to `i * width + width - 1` of the byte run.
+Bits past the last word in the final byte are padding.
+Encoders write them as `0` and decoders MUST ignore them.
+`width` MUST be `1` to `32`.
+An empty or all-zero stream has `width = 1`.
+A payload whose length is not exactly `1 + ceil(count * width / 8)` MUST be rejected.
+
+=== "Bits"
+
+    --8<-- "diagrams/bit-packing.svg"
+
+=== "Values"
+
+    ```
+    values: [5, 1, 7, 0]           width = 3
+    bits:   101 001 111 000        value 0 = bits 0-2, value 1 = bits 3-5, ...
+    bytes:  0b11_001_101 = 0xCD    bits 0-7:  5, 1, and the low 2 bits of 7
+            0b0000_00_01 = 0x01    bits 8-15: the high bit of 7, 0, padding
+    payload: 03 CD 01
+    ```
+
+Bit packing beats varint when the values are of similar magnitude, since varint spends at least 8 bits per value.
+One large value raises the width for every value.
+An encoder SHOULD compare the stored size of both.
+
 ### FastPFOR {#fastpfor}
 
 A block codec that stores each block of words at the bit width most of them need, and patches the few words that need more from separate exception arrays.
-A handful of outliers does not raise the width of the whole block.
-It is described by [Lemire and Boytsov, *Decoding billions of integers per second through vectorization*](https://arxiv.org/pdf/1209.2137.pdf), and MLT stores the layout of the `FastPFOR` and `VariableByte` composite of its reference libraries, with 256-value blocks.
-v1 and v2 use the same layout, for 32-bit values only.
-A stream of 64-bit words cannot use FastPFOR.
+Unlike [bit packing](#bit-packing), it is not sensitive to a handful of outliers.
+It is described by [Lemire and Boytsov, *Decoding billions of integers per second through vectorization*](https://arxiv.org/pdf/1209.2137.pdf).
 
-[View example](inspector/app/?fixture=0x02%2Fids_fpf.mlt&at=column%5B0%5D){target=_blank .inspector-example} - an id stream in FastPFOR.
+[View example](inspector/app/?fixture=0x02%2Fids_fpf.mlt&at=column%5B0%5D){target=_blank .inspector-example} - an id stream in the v2 `128le` variant.
 
-The payload consists of whole 32-bit words, each stored big-endian:
+v1 and v2 use different variants:
+
+| | v1 | v2 |
+|---|---|---|
+| Block size | 256 values | 128 values |
+| Packing | [Sequential](#fastpfor-packing), 32 values at a time | [Interleaved](#fastpfor-packing), 128 values at a time |
+| Word byte order | big-endian | little-endian |
+| Value width | 32 bits | 32 and 64 bits |
+
+The payload consists of whole 32-bit words, whatever the width of the values:
 
 ```
-payload := [u32 block_values]          values in whole blocks, a multiple of 256
+payload := [u32 block_values]          values in whole blocks, a multiple of 128
            [page; ceil(block_values / 65536)]
            [u8 tail[...]]              the remaining values, variable-byte encoded
 ```
 
-`block_values` is the value count rounded down to a multiple of `256`.
-The values after the last whole block, at most `255`, are the [tail](#fastpfor-tail).
-A stream of fewer than `256` values has `block_values = 0`, no page, and only a tail.
+`block_values` is the value count rounded down to a multiple of `128`.
+The values after the last whole block, at most `127`, are the [tail](#fastpfor-tail).
+A stream of fewer than `128` values has `block_values = 0`, no page, and only a tail.
 A stream of zero values has an empty payload.
 A payload whose length is not a multiple of 4 MUST be rejected.
-
-The block metadata and the tail are bytes, packed four to a word with the first byte in the low 8 bits.
-Since the word is then stored big-endian, each group of four of those bytes appears reversed in the payload.
 
 --8<-- "diagrams/fastpfor-layout.svg"
 
 #### Pages
 
-A page holds up to `65536` values, which is `256` blocks.
+A page holds up to `65536` values, which is `512` blocks.
 Every page but the last is full.
 Exceptions are collected per page, so that the blocks of a page share one set of exception arrays.
 
 ```
 page := [u32 meta_offset]              words from this word to meta_size, 1 + the packed words
-        [packed block; blocks]         8 * width words each
+        [packed block; blocks]         4 * width words each
         [u32 meta_size]                bytes of block metadata
         [u8 meta[meta_size]]           zero-padded to whole words
-        [u32 bitmap]
+        [bitmap]                       1 word for u32 values, 2 words for u64, low word first
         [exception array; popcount(bitmap)]
 ```
 
 The metadata is one entry per block, in block order:
 
 ```
-block_meta := [u8 width]               0-32
-              [u8 exceptions]          0-255
+block_meta := [u8 width]               0-32 for u32, 0-64 for u64
+              [u8 exceptions]          0-127
               if exceptions > 0:
                 [u8 max_width]         bit width of the widest value in the block
                 [u8 position; exceptions]
@@ -155,9 +197,9 @@ block_meta := [u8 width]               0-32
 
 `width` is the bit width the block is packed at.
 A value that needs more is an **exception**: its low `width` bits stay in the block, and its high bits go to an exception array.
-`position` is the index of the exception in the block, `0` to `255`, and encoders write the positions in ascending order.
+`position` is the index of the exception in the block, `0` to `127`, and encoders write the positions in ascending order.
 
-An exception array can exist for each width `k` from `2` to `32`, and bit `k - 1` of the bitmap says whether it does.
+An exception array can exist for each width `k` from `2` to the value width, and bit `k - 1` of the bitmap says whether it does.
 Array `k` holds the high bits of every exception in the page with `max_width - width = k`, in block order and then position order.
 
 ```
@@ -165,11 +207,11 @@ exception_array := [u32 count]
                    [count values at k bits each]
 ```
 
-The values of an array are [packed](#fastpfor-packing) in groups of 32.
-The last group is padded with zero values, and the words the padding alone would fill are not written, so an array takes `ceil(count * k / 32)` words.
+The values of an array are packed in groups of 128 [interleaved](#fastpfor-packing), then the rest in groups of 32 [sequentially](#fastpfor-packing).
+The last 32-value group is padded with zero values, and the words the padding alone would fill are not written, so the remainder takes `ceil(remainder * k / 32)` words.
 Arrays follow in ascending `k`.
 
-A block is decoded by unpacking its `256` values at `width` bits, then patching its exceptions:
+A block is decoded by unpacking its `128` values at `width` bits, then patching its exceptions:
 
 ```
 index = max_width - width
@@ -183,19 +225,43 @@ An exception that is a single bit wider than the block has no array: its high pa
 Every array has its own read position, which starts at its first value on each page.
 
 A decoder MUST reject
-- a `width` or `max_width` above `32`,
+- a `width` or `max_width` above the value width,
 - a `max_width` that is not above `width` where there are exceptions,
+- a `position` of `128` or more,
 - an exception without a value left in its array,
 - an array with more than `65536` values,
 - and a payload that ends inside a page.
 
 #### Packing {#fastpfor-packing}
 
-32 values at `k` bits each are one continuous LSB-first bit stream of `k` words: value `j` occupies bits `j * k` to `j * k + k - 1`, with bit `i` of the stream being bit `i mod 32` of word `i / 32`.
-A block is 8 such groups, and an exception array as many as it needs.
-A `width` of `0` takes no words, and every value is `0`.
+=== "Interleaved"
 
---8<-- "diagrams/fastpfor-sequential.svg"
+    A **group** is 128 values packed at `width` bits into `4 * width` words, and a v2 block is one group.
+    It is laid out for a 128-bit vector register: 4 lanes of `u32`, or 2 lanes of `u64`.
+
+    Value `i` belongs to lane `i mod lanes` and row `i / lanes`.
+    Each lane is packed on its own, LSB-first, at `width` bits per value: row `r` occupies bits `r * width` to `r * width + width - 1` of the lane's bits.
+    A lane has `128 / lanes` rows of `width` bits, which is exactly `width` words of the lane's own width.
+    The group stores word `w` of every lane as one 128-bit vector, for `w = 0` to `width - 1`:
+
+    - for `u32`, lane `l` of vector `w` is the word at `4 * w + l`,
+    - for `u64`, lane `l` of vector `w` is the pair of words at `4 * w + 2 * l` and `4 * w + 2 * l + 1`, low half first.
+
+    A `width` of `0` takes no words, and every value is `0`.
+
+    --8<-- "diagrams/fastpfor-interleave.svg"
+
+    Because every lane has the same bit offsets, one shift, one mask and one OR move `lanes` values at once, and no value crosses lanes.
+    A decoder without vector instructions loops over the lanes and reads the same bytes.
+
+=== "Sequential"
+
+    32 values at `k` bits each are one continuous LSB-first bit stream of `k` words: value `j` occupies bits `j * k` to `j * k + k - 1`, with bit `i` of the stream being bit `i mod 32` of word `i / 32`.
+    v1 packs every block this way, 32 values at a time.
+    v2 uses it only for the remainder of an exception array.
+    A `u64` value of up to `64` bits crosses word boundaries like any other.
+
+    --8<-- "diagrams/fastpfor-sequential.svg"
 
 #### Tail {#fastpfor-tail}
 
@@ -203,7 +269,8 @@ The tail is variable-byte encoded, with no count and no header.
 Each value is stored in 7-bit groups, least significant group first, and bit 7 of its **last** byte is set.
 This is the reverse of [varint](#varint), where bit 7 marks a byte that is followed by another.
 
-A value takes 1 to 5 bytes, and the fifth carries the top 4 bits.
+A `u32` takes 1 to 5 bytes, and the fifth carries the top 4 bits.
+A `u64` takes 1 to 10.
 The bytes are padded with `0x00` to a multiple of 4.
 A padding byte has bit 7 clear, so it never ends a value, and a decoder discards the unfinished value at the end.
 A decoder reads until the payload ends, and the number of values it read MUST be the stream's value count minus `block_values`.
@@ -215,32 +282,25 @@ The reference encoder counts the values of a block by bit length and tries each 
 With `e` values wider than `width`, it costs
 
 ```
-256 * width + e * 8 + e * (max_width - width) + 8        bits
+128 * width + e * 8 + e * (max_width - width) + 8        bits
 ```
 
 for the packed block, the position bytes, the exception bits and the `max_width` byte.
-It picks the cheapest, and `max_width` itself when no smaller width beats `256 * max_width`.
+It picks the cheapest, and `max_width` itself when no smaller width beats `128 * max_width`.
 It never picks a `width` that makes every value an exception.
 
 #### Example
 
-Take 258 values, `i mod 8` for `i` from `0`, except `300` at `5`, `20` at `77`, `5` at `256` and `200` at `257`.
-The first 256 fit in `3` bits except two, so `width = 3` and `max_width = 9`.
+Take 130 `u32` values, `i mod 8` for `i` from `0`, except `300` at `5`, `20` at `77`, `5` at `128` and `200` at `129`.
+The first 128 fit in `3` bits except two, so `width = 3` and `max_width = 9`.
 The last two are the tail.
-The payload is 33 words, as stored:
 
-```
-00 00 01 00                 block_values   256
-00 00 00 19                 meta_offset    25: 1 + 24 packed words
-88 FA 46 88 ... FA C6 88 FA packed block   24 words, 256 values at 3 bits
-00 00 00 05                 meta_size      5 bytes
-05 09 02 03                 meta           bytes 03 02 09 05: width 3, 2 exceptions, max_width 9, at 5
-00 00 00 4D                                bytes 4D 00 00 00: and at 77, padded
-00 00 00 20                 bitmap         bit 5: k = 9 - 3 = 6
-00 00 00 02                 count          2
-00 00 00 A5                 array 6        37 and 2 at 6 bits each: 300 >> 3 and 20 >> 3
-00 81 48 85                 tail           bytes 85 48 81 00: 5, then 200, padded
-```
+--8<-- "diagrams/fastpfor-example.svg"
+
+The same values as `u64` take 22 words, since the bitmap has two.
+
+In v2 a stream of 64-bit words, such as the offsets of a [framed, exception-free ALP](#alp) column, uses the `u64` form.
+v1 has no 64-bit FastPFOR, so a v1 stream of 64-bit words cannot use it.
 
 ## Logical Encodings
 
@@ -275,6 +335,38 @@ words:  [200, 10, 5]           zigzag
 ```
 
 Delta suits monotonic sequences such as ids and offsets, whose differences are small however large the values are.
+
+### Delta2 <span class="experimental"></span> {#delta2}
+
+Each word is the [delta](#delta) of the deltas.
+Both predecessors start at `0`, so the first two words are
+- `values[0]` and
+- `values[1] - 2 * values[0]`.
+
+Each second difference is [zigzag](#zigzag)-encoded, and the arithmetic wraps at the word width.
+
+Encoding is:
+```
+delta[i]  = values[i] - values[i - 1]      values[-1] = 0
+delta2[i] = delta[i] - delta[i - 1]        delta[-1] = 0
+```
+
+and decoding is:
+```
+delta[i] = delta[i - 1] + delta2[i]
+values[i] = values[i - 1] + delta[i]
+```
+
+!!! example
+
+    ```
+    values: [10, 13, 16, 20]
+    deltas: [10, 3, 3, 4]
+    delta2: [10, -7, 0, 1]
+    words:  [20, 13, 0, 2]         zigzag
+    ```
+
+Delta2 suits smooth sequences, such as a per-vertex elevation along a densely sampled line, whose steps change little from one to the next.
 
 ### RLE {#rle}
 
@@ -361,8 +453,8 @@ Bits past `count` in the final byte are padding and MUST be ignored.
 
 ### Boolean RLE {#boolean-rle}
 
-v1 compresses the [bitmap](#bitmap) with the byte-level run-length encoding of [ORC](https://orc.apache.org/specification/ORCv1/#byte-run-length-encoding).
-v2 keeps it as the `ByteRLE` [presence encoding](specification/v2.md#presence-encodings), an extension for tiles read without transport compression.
+The [bitmap](#bitmap) compressed with the byte-level run-length encoding of [ORC](https://orc.apache.org/specification/ORCv1/#byte-run-length-encoding).
+v1 uses it for Present and boolean streams, and v2 for the `Bool` family's code `1`.
 The payload is a sequence of runs, each a control byte followed by the bytes it describes.
 
 [View example](inspector/app/?fixture=0x01%2Fids_opt.mlt&at=present){target=_blank .inspector-example} - five ids, one of them missing, as byte runs.
@@ -392,14 +484,90 @@ A payload that expands to more, or ends before that, MUST be rejected.
 The v1 stream header carries no `runs` or `num_rle_values` for a boolean stream.
 Both follow from `num_values`.
 
+v2 stores no length or run count either.
+
 ## Float Streams
 
 ### Plain Floats {#plain-floats}
 
 IEEE 754 words, little-endian, 4 bytes for a `Float` and 8 for a `Double`.
-This is the only float encoding v1 and v2 have.
+This is the only float encoding v1 has.
 
 [View example](inspector/app/?fixture=0x02%2Fprop_f64_max_np.mlt&at=column%5B0%5D){target=_blank .inspector-example} - raw IEEE 754 words.
+
+### Framed, Exception-Free ALP <span class="experimental"></span> {#alp}
+
+Framed, Exception-Free ALP (Adaptive Lossless floating-Point compression) stores a float column as integers, which are then [physically encoded](#physical-encodings) like any other integer stream.
+
+[View example](inspector/app/?fixture=0x02%2Fprop_f32_alp_np.mlt&at=column%5B0%5D){target=_blank .inspector-example} - `-0.75` to `0.75`, stored as `-75` to `75` with `e = 2`.
+
+Most floats in map data are decimals with few significant digits, such as `12.75` or `0.3`, and are exactly representable as a scaled integer.
+Framed, Exception-Free ALP finds one decimal scale for the whole column and stores $i = \operatorname{round}(v \cdot 10^e / 10^f)$ per value.
+
+$e$ is the decimal exponent the values were scaled by, $0 \le e \le 18$.
+$f$ is the factor dividing out the trailing zeros $e$ introduced, $0 \le f \le e$.
+
+The parameters are two values in the stream header:
+
+| Parameter | Meaning |
+|---|---|
+| `scale` | One byte packing $e$ and $f$ as $\frac{e(e+1)}{2} + f$, from $0$ to $189$ |
+| `base` | Frame of reference: the smallest scaled integer in the column, ZigZag varint |
+
+`scale` numbers only the valid pairs, row by row.
+A 4-bit nibble for each of $e$ and $f$ would be simpler but cannot hold $e = 18$.
+Two 5-bit fields would not fit in a byte, while the $190$ valid pairs up to $(e, f) = (18, 18)$ do.
+A `scale` above $189$ MUST be rejected.
+
+To decode, $e$ is the largest integer with $\frac{e(e+1)}{2} \le \mathit{scale}$, and $f$ is what remains:
+
+$$
+e = \left\lfloor \frac{\sqrt{8 \cdot \mathit{scale} + 1} - 1}{2} \right\rfloor
+\qquad
+f = \mathit{scale} - \frac{e(e+1)}{2}
+$$
+
+The square root is exact enough in double precision for every valid `scale`.
+
+--8<-- "diagrams/alp-scale.svg"
+
+The payload holds unsigned offsets from `base`, so the smallest is `0` and every value is non-negative.
+The offsets are an ordinary unsigned integer stream and carry their own physical encoding.
+The stream's words are 64-bit.
+
+**Decoding**: $i = \mathit{base} + \mathit{offset}$, in 64-bit integer arithmetic, then $v = i \cdot 10^f \cdot 10^{-e}$, with $10^{-e}$ the nearest double and not an exact division.
+
+The sum MUST be formed as an integer before the conversion.
+A column spanning $[-2, 2^{53} - 1]$ has an offset of $2^{53} + 1$, which a double cannot hold.
+
+$e$ and $f$ are stored separately instead of as a single $10^{e - f}$.
+Scaling up by $10^e$ and then down by $10^f$ rounds twice, and some values are only exactly representable with $f > 0$.
+
+!!! important "Rounding"
+    An encoder MUST decode every value back and compare bit patterns.
+    If any value does not round-trip exactly, the encoder MUST use another encoding.
+
+$e$ is at most $18$ so that $v \cdot 10^e$ fits in an `i64`.
+
+!!! NOTE
+    The reference Rust encoder currently emits only scaled integers with $|i| \le 2^{53} - 1$, where consecutive doubles are at most $1$ apart.
+    Beyond that, floating-point scaling can land on a neighboring integer that still passes its own round-trip check.
+    This is a limitation of that implementation, not of the format.
+
+=== "Offsets"
+
+    --8<-- "diagrams/alp.svg"
+
+=== "Values"
+
+    ```
+    values:  [-0.75, 0.25, 1.5, -2.25]
+    e = 2, f = 0:  i = [-75, 25, 150, -225]
+    base = -225:   offsets = [150, 250, 375, 0]
+    ```
+
+The header stores `e = 2`, `f = 0` as the `scale` byte `03` and `base` as the ZigZag varint `c1 03`, and the payload stores the four offsets as varints.
+See the [framed, exception-free ALP example](specification/v2.md#examples) on the v2 page for the whole layer.
 
 ## Strings {#strings}
 
@@ -463,7 +631,7 @@ Only the reconstructed entry has to be valid UTF-8.
 
 Front coding can be combined with [FSST](#fsst).
 The corpus is front-coded first and then FSST-compressed.
-An encoder SHOULD rank the combinations as [choosing encodings](specification/v2.md#choosing-encodings) says.
+An encoder SHOULD compare the stored size of each combination.
 
 ### FSST {#fsst}
 
@@ -516,7 +684,7 @@ A decoder reads the table from the stream, so this only matters when comparing t
 The distinct values are stored once, and a code names one of them per element.
 Repeated values such as a city or a country cost one code instead of their bytes.
 
-[View example](inspector/app/?fixture=0x02%2Fprops_str_dict_shuffled_np.mlt&at=codes){target=_blank .inspector-example} - three distinct strings and one code per feature.
+[View example](inspector/app/?fixture=0x02%2Fprops_str_dict_bp_np.mlt&at=codes){target=_blank .inspector-example} - three distinct strings and one code per feature.
 
 The codes are an unsigned integer stream, so any [logical](#logical-encodings) and [physical](#physical-encodings) encoding can compress them.
 The dictionary is a byte blob, [plain](#plain-bytes), [front-coded](#front-coding) or [FSST](#fsst)-compressed.
@@ -536,7 +704,7 @@ A dictionary beats plain strings once values repeat, and loses when they are mos
 Several string columns, such as `name:en`, `name:de` and `name:fr`, index into one dictionary.
 The dictionary is written once, and each member column then stores only its presence and its codes.
 
-[View example](inspector/app/?fixture=0x02%2Fprops_shared_dict_codes.mlt&at=column%5B0%5D){target=_blank .inspector-example} - several columns reading one corpus.
+[View example](inspector/app/?fixture=0x02%2Fprops_shared_dict_bp.mlt&at=column%5B0%5D){target=_blank .inspector-example} - several columns reading one corpus.
 
 The dictionary can be plain, front-coded or FSST-compressed, as for a single column.
 See [v1](specification/v1.md#shared-dictionary-columns) and [v2](specification/v2.md#shared-dictionary-columns) for the group header each version writes.
@@ -566,13 +734,12 @@ deltas:   (100, 200), (5, 10), (-3, 5)
 words:    [200, 400, 10, 20, 5, 10]
 ```
 
-The v2 `Vertex` family also has a plain `Delta`, which is the integer [delta](#delta) over the flat word sequence and does not separate the components.
-
 ### Vertex Dictionary {#vertex-dictionary}
 
 The distinct vertices are stored once in a `VertexDict` stream, and a `VertexOffsets` stream holds one index into them per vertex.
 `VertexOffsets` is an ordinary unsigned integer stream.
-`VertexDict` is a vertex stream and carries any of the encodings in this section.
+`VertexDict` is a vertex stream.
+In v1 it carries any of the encodings in this section, and in v2 it MUST be [Morton](#morton).
 
 [View example](inspector/app/?fixture=0x02%2Fpoint_morton_dictionary.mlt&at=vertex_dict){target=_blank .inspector-example} - vertices stored once and indexed.
 
@@ -592,7 +759,7 @@ An offset at or past the dictionary's vertex count MUST be rejected.
 
 #### Hilbert Order
 
-Encoders SHOULD sort the dictionary along a Hilbert curve, so that the deltas between neighboring entries stay short.
+v1 encoders SHOULD sort a dictionary that is not Morton coded along a Hilbert curve, so that the deltas between neighboring entries stay short.
 The order is not part of the format.
 A decoder resolves vertices through `VertexOffsets` and never depends on the order.
 
@@ -706,127 +873,3 @@ The dictionary is sorted ascending by code, so every difference is non-negative.
 dict codes: [27, 30, 45]
 words:      [27, 3, 15]
 ```
-
-### Predicted <span class="experimental"></span> {#predicted}
-
-Predicted vertices store each vertex of a plain layout's vertex stream as what a guess from the vertices decoded before it misses, or as a copy of vertices decoded before it.
-A `VertexDict` stream MUST NOT use it, and neither may an [`(x, y, z)`](specification/v2.md#z-coordinates) stream.
-
-It does no entropy coding of its own.
-Its residuals are bytes, grouped by the kind of vertex they belong to, so that the gzip, brotli or zstd a tile is served with sees homogeneous byte-aligned symbols.
-Every step is integer arithmetic, so every platform decodes the same bits.
-
-The guesses follow the shape of map geometry:
-
-- a ring or line starts near where the previous ring or line started, or, with starts from ends, where the previous run ended, which fits road networks stored as chained segments,
-- the fourth vertex of a four-vertex ring completes a parallelogram,
-- every other vertex is near the one before it.
-
-Neighbouring polygons share borders and roads share junctions, so a stretch of vertices an earlier ring or line already holds is stored as a copy of it, forwards or backwards.
-
-#### Runs and Classes {#predicted-runs}
-
-A run is the vertex range of each ring, else of each part, else of each geometry, taken from the deepest offset level the geometry section has.
-Each run takes its kind from the geometry type of the feature that owns it:
-
-| Feature type | Run kind |
-|---|---|
-| `Point`, `MultiPoint` | Point |
-| `LineString`, `MultiLineString` | Line |
-| `Polygon`, `MultiPolygon` | Ring |
-
-A layer with none of the three offset levels has one Point run per vertex, and every feature MUST then be a `Point` or `MultiPoint` with one vertex each.
-The runs MUST cover exactly the stream's `num_values` vertices, and every run MUST be owned by a feature.
-Because the runs come from the topology, the stream is decoded after the topology streams.
-
-Vertex `i` of a run of length `len` belongs to one of six classes:
-
-| Code | Class | Vertices | Guess |
-|---:|---|---|---|
-| `0` | Start | `i = 0` of a Line or Ring run | the first vertex of the previous Line or Ring run, `(0, 0)` before the first; with starts from ends, the last vertex of the previous run of any kind, `(0, 0)` before the first |
-| `1` | Point | every vertex of a Point run | the vertex before it in the stream, `(0, 0)` before the first |
-| `2` | Ring | `i ≥ 1` of a Ring run, except a Corner | the vertex before it |
-| `3` | Corner | `i = 3` of a Ring run with `len = 4` | `v[0] + v[2] - v[1]`, the parallelogram |
-| `4` | Line1 | `i = 1` of a Line run | the vertex before it |
-| `5` | Line | `i ≥ 2` of a Line run | the vertex before it |
-
-The residual is the vertex minus its guess.
-Coordinates and residuals are computed in at least 64-bit signed integers, and a decoded coordinate outside the 32-bit signed range MUST be rejected.
-
-#### Copies {#predicted-copies}
-
-A copy writes `n ≥ 2` vertices of a Line or Ring run by reading earlier vertices of one source run, starting `distance` vertices back from the vertex being written.
-It reads forwards or backwards.
-On a closed source ring that is already complete, reading wraps from its last vertex to its first, or backwards from its first to its last.
-A copy never leaves its source run, never reads a vertex not yet written, and never extends past the end of the run being written.
-Point runs never copy.
-
-#### Payload {#predicted-payload}
-
-```
-payload := [u8 flags]
-           [varint ops_length] [ops]        only when flags bit 0 is set
-           residual_block * 6               classes 0 to 5, in code order
-
-flags          bit 0: an ops block follows, bit 2: starts from ends,
-               bit 1 and bits 3-7 are reserved and MUST be 0
-ops            per Line or Ring run, in stream order, also for a run of length 0:
-                 [varint copy_count]
-                 copy_count * ([varint gap] [varint (distance << 1) | backwards] [varint n - 2])
-residual_block := [varint block_length] [varint low_length] [u8 low[low_length]] [high]
-```
-
-`gap` is the number of vertices the run guesses before this copy, counted from the run's start or the end of its previous copy.
-`block_length` counts the `low_length` varint, the low plane and the high plane.
-
-A class's residuals are its `(x, y)` residual pairs in vertex order, `x` first, each [ZigZag](#zigzag)-encoded as a 64-bit value `z`.
-Each `z` below `255` is one byte of the low plane.
-A larger `z` is the byte `255` in the low plane and the canonical varint of `z - 255` in the high plane, in the same order.
-
-A decoder MUST reject reserved flag bits, a copy that breaks the rules above, a class whose residuals run out or are left over, ops or high-plane bytes left over, and bytes after the last block.
-
-```
-prev = prev_start = (0, 0)
-for each run (len, kind):
-    copies = read copy_count, if bit 0 is set and kind is not Point
-    for i in 0..len:
-        if a copy starts at i: write its n vertices, i += n, continue
-        c = class of vertex i
-        r = next residual pair of class c
-        v[i] = prev + r                         Point, i = 0
-             = prev_start + r                   Start, bit 2 clear
-             = prev + r                         Start, bit 2 set
-             = v[0] + v[2] - v[1] + r           Corner
-             = v[i-1] + r                       otherwise
-    if len > 0:
-        prev_start = v[0], unless kind is Point
-        prev = v[len - 1]
-```
-
-An encoder SHOULD compare predicted vertices with componentwise delta and the vertex dictionary by the size they take after the transport compression the tile is served with.
-It SHOULD try both start guesses the same way.
-Starts from ends pay off when each line begins where the one before it ended, as in a road network stored as chained segments.
-
-!!! example
-
-    A square ring `(10, 10), (20, 10), (20, 20), (10, 20)`, then a line `(0, 0), (5, 0), (10, 1)`:
-
-    | Vertex | Class | Guess | Residual | ZigZag |
-    |---|---|---|---|---|
-    | `(10, 10)` | Start | `(0, 0)` | `(10, 10)` | `20, 20` |
-    | `(20, 10)` | Ring | `(10, 10)` | `(10, 0)` | `20, 0` |
-    | `(20, 20)` | Ring | `(20, 10)` | `(0, 10)` | `0, 20` |
-    | `(10, 20)` | Corner | `(10, 10) + (20, 20) - (20, 10)` | `(0, 0)` | `0, 0` |
-    | `(0, 0)` | Start | `(10, 10)` | `(-10, -10)` | `19, 19` |
-    | `(5, 0)` | Line1 | `(0, 0)` | `(5, 0)` | `10, 0` |
-    | `(10, 1)` | Line | `(5, 0)` | `(5, 1)` | `10, 2` |
-
-    ```
-    flags:   00                   no copies, starts from starts
-    Start:   05 04 14 14 13 13
-    Point:   01 00
-    Ring:    05 04 14 00 00 14
-    Corner:  03 02 00 00
-    Line1:   03 02 0A 00
-    Line:    03 02 0A 02
-    ```

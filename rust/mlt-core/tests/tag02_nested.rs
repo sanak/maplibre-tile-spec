@@ -456,7 +456,7 @@ fn a_null_list_element_keeps_its_place() {
 }
 
 #[test]
-fn a_nested_root_and_a_flat_column_each_carry_a_bitfield() {
+fn a_nested_root_shares_a_bitfield_with_a_flat_column() {
     let mut builder = TileLayer::builder("nested", 4096).expect("builder");
     let flat = builder
         .add_property("flat", PropKind::I32)
@@ -480,6 +480,13 @@ fn a_nested_root_and_a_flat_column_each_carry_a_bitfield() {
     let bytes = assert_round_trips_as_v2(&layer);
 
     let tree = annotate(&bytes);
+    let shared: Vec<&str> = tree
+        .regions
+        .iter()
+        .map(|r| r.label.as_str())
+        .filter(|label| *label == "present[0]" || *label == "present[1]")
+        .collect();
+    assert_eq!(shared, vec!["present[0]"]);
     let nibbles: Vec<String> = tree
         .regions
         .iter()
@@ -489,8 +496,8 @@ fn a_nested_root_and_a_flat_column_each_carry_a_bitfield() {
     assert_eq!(
         nibbles,
         vec![
-            "presence = Inline(Bitmap)".to_string(),
-            "presence = Inline(Bitmap)".to_string(),
+            "presence = Shared(0)".to_string(),
+            "presence = Shared(0)".to_string(),
             "node presence = AllPresent".to_string(),
         ]
     );
@@ -921,8 +928,7 @@ fn a_root_holding_fewer_values_than_its_column_is_rejected() {
     );
 }
 
-#[test]
-fn a_node_present_on_one_block_of_rows_writes_its_presence_in_runs() {
+fn one_block_of_rows_layer() -> TileLayer {
     let kind = map_kind(&[("a", leaf(PropKind::I32)), ("b", leaf(PropKind::I32))]);
     let geometries: Vec<_> = (0..200).map(|i| point(i, i)).collect();
     let values: Vec<_> = (0..200)
@@ -934,9 +940,19 @@ fn a_node_present_on_one_block_of_rows_writes_its_presence_in_runs() {
             }
         })
         .collect();
-    let bytes = assert_round_trips_as_v2(&nested_layer(kind, &geometries, &values));
+    nested_layer(kind, &geometries, &values)
+}
+
+#[rstest::rstest]
+#[case::byte_rle_allowed(cfg_v2(), 0b0001_0000)]
+#[case::byte_rle_not_allowed(cfg_v2().with_presence_rle(false), 0b0000_0000)]
+fn a_node_present_on_one_block_of_rows_picks_its_presence_coding(
+    #[case] cfg: EncoderConfig,
+    #[case] logical_bits: u8,
+) {
+    let bytes = assert_round_trips_with(&one_block_of_rows_layer(), cfg);
     let (offset, _) = region(&bytes, "encoding", encoding_index(&bytes, "present"));
-    assert_eq!(bytes[offset] & 0b0111_0000, 0b0001_0000);
+    assert_eq!(bytes[offset] & 0b0111_0000, logical_bits);
 }
 
 fn shape_labels(bytes: &[u8]) -> Vec<String> {

@@ -7,8 +7,8 @@ import {
     encodeUint32sLE,
     encodeUint64sLE,
     encodeStrings,
-} from "../encoding/encodingUtils";
-import BitVector from "../vector/flat/bitVector";
+} from "../encoding/encodingUtils.ts";
+import BitVector from "../vector/flat/bitVector.ts";
 import {
     decodeBooleanRle,
     decodeByteRle,
@@ -17,8 +17,8 @@ import {
     decodeString,
     decodeUint32sLE,
     decodeUint64sLE,
-} from "./decodingUtils";
-import IntWrapper from "./intWrapper";
+} from "./decodingUtils.ts";
+import IntWrapper from "./intWrapper.ts";
 
 describe("decodingUtils", () => {
     describe("decodeFloatsLE", () => {
@@ -235,6 +235,22 @@ describe("decodingUtils", () => {
 
         it("should decode long string", () => {
             const data = "This is a longer string for testing TextDecoder path";
+            const encoded = encodeStrings([data]);
+            const result = decodeString(encoded, 0, encoded.length);
+
+            expect(result).toBe(data);
+        });
+
+        it("should keep a leading U+FEFF in a short string", () => {
+            const data = "\uFEFFab";
+            const encoded = encodeStrings([data]);
+            const result = decodeString(encoded, 0, encoded.length);
+
+            expect(result).toBe(data);
+        });
+
+        it("should keep a leading U+FEFF in a long string", () => {
+            const data = "\uFEFFSamduValleys";
             const encoded = encodeStrings([data]);
             const result = decodeString(encoded, 0, encoded.length);
 

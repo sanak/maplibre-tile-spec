@@ -1,8 +1,6 @@
 name: TypeScript - Release
 
-permissions:
-  id-token: write  # Required for trusted publishing
-  contents: write
+permissions: { }
 
 on:
   push:
@@ -14,12 +12,14 @@ jobs:
   release-check:
     name: Check if version changed
     runs-on: ubuntu-latest
+    permissions: { contents: read }
     defaults:
       run:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with: { persist-credentials: false }
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with: { tool: 'just,cargo-binstall' }
 
       - name: Check if version has been updated
@@ -37,15 +37,21 @@ jobs:
     needs: release-check
     if: ${{ needs.release-check.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write  # Required for trusted publishing
+      contents: write
     defaults:
       run:
         working-directory: ts
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with: { persist-credentials: false }
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
         with: { tool: 'just,cargo-binstall' }
 
       - uses: ./.github/actions/mlt-setup-node
+        with: { cache: false }
 
       - name: Get version
         run: |

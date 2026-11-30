@@ -6,7 +6,7 @@ use std::io::{self, Write};
 use usize_cast::IntoUsize as _;
 
 use crate::Decoder;
-use crate::decoder::{LogicalEncoding, RawStream, VertexLogical};
+use crate::decoder::RawStream;
 use crate::dump::model::{BlobInfo, DecodeHint, DumpTree, Region, RegionKind};
 
 /// How data-payload blobs are shown.
@@ -202,9 +202,6 @@ fn decode_blob(info: BlobInfo, data: &[u8], dec: &mut Decoder) -> String {
     // Bound memory/time per blob; the decoded values are dropped immediately.
     dec.reset_budget();
     let meta = info.meta;
-    if meta.encoding.logical == LogicalEncoding::Vertex(VertexLogical::Predicted) {
-        return "<predicted from the geometry topology, decoded with the layer>".into();
-    }
     match info.hint {
         DecodeHint::Presence => match RawStream::new(meta, data).decode_bitvec(dec) {
             Ok(bits) => fmt_bits(bits.len(), |i| bits[i]),
@@ -233,6 +230,10 @@ fn decode_blob(info: BlobInfo, data: &[u8], dec: &mut Decoder) -> String {
             fmt_res(RawStream::new(meta, data).decode_ints::<u32>(dec))
         }
         DecodeHint::I64 => fmt_res(RawStream::new(meta, data).decode_ints::<i64>(dec)),
+        #[cfg(feature = "unstable-v2")]
+        DecodeHint::Alp(params) => {
+            fmt_res(RawStream::new(meta, data).decode_alp_codes(params, dec))
+        }
         DecodeHint::U64 => fmt_res(RawStream::new(meta, data).decode_ints::<u64>(dec)),
         DecodeHint::F32 => fmt_res(RawStream::new(meta, data).decode_floats::<f32>(dec)),
         DecodeHint::F64 => fmt_res(RawStream::new(meta, data).decode_floats::<f64>(dec)),

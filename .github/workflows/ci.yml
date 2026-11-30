@@ -10,18 +10,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions: { }
+
 jobs:
   changes:
     runs-on: ubuntu-latest
+    permissions: { contents: read, pull-requests: read }
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       java: ${{ steps.filter.outputs.java }}
       ts: ${{ steps.filter.outputs.ts }}
       cpp: ${{ steps.filter.outputs.cpp }}
       docs: ${{ steps.filter.outputs.docs }}
+      actions: ${{ github.event_name != 'pull_request' || steps.filter.outputs.actions == 'true' }}
+      cargo-deps: ${{ github.event_name != 'pull_request' || steps.filter.outputs.cargo-deps == 'true' }}
       run-heavy: ${{ github.event.pull_request.stack == null || github.event.pull_request.stack.position == github.event.pull_request.stack.size }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
@@ -60,6 +66,12 @@ jobs:
               # from the mlt CLI, so both change what its tests assert.
               - 'rust/**'
               - 'test/**'
+            actions:
+              - '.github/**'
+            cargo-deps:
+              - '.github/workflows/security.yml'
+              - 'rust/Cargo.lock'
+              - '.cargo/audit.toml'
 
   rust:
     needs: changes
@@ -68,7 +80,9 @@ jobs:
     with:
       run-release: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       run-heavy: ${{ needs.changes.outputs.run-heavy == 'true' }}
-    secrets: inherit
+    secrets:
+      RELEASE_PLZ_APP_ID: ${{ secrets.RELEASE_PLZ_APP_ID }}
+      RELEASE_PLZ_APP_PRIVATE_KEY: ${{ secrets.RELEASE_PLZ_APP_PRIVATE_KEY }}
     permissions: { actions: write, contents: write, id-token: write, code-quality: write, pull-requests: read }
 
   java:
@@ -103,11 +117,105 @@ jobs:
     uses: ./.github/workflows/gh-pages.yml
     permissions: { contents: write }
 
+  security:
+    needs: changes
+    uses: ./.github/workflows/security.yml
+    with:
+      run-actions: ${{ needs.changes.outputs.actions == 'true' }}
+      run-cargo-deps: ${{ needs.changes.outputs.cargo-deps == 'true' }}
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+      issues: write
+      checks: write
+
+  # That no commit credits an AI tool as its author, committer or co-author
+  # (`just check-commit-authors`): a pull request's own commits, whose
+  # authors a squash merge makes co-authors, and its author, whom the squash
+  # commit may credit; on main, the pushed commits, whose messages the merge
+  # dialog may have changed. `ci-passed` checks auto-merge's saved message.
+  commits:
+    name: Check commit authorship
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # Every commit, without their files' contents.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with: { tool: just }
+
+      - name: Check the pull request's author
+        if: github.event_name == 'pull_request'
+        env:
+          LOGIN: ${{ github.event.pull_request.user.login }}
+          ID: ${{ github.event.pull_request.user.id }}
+        run: |
+          just check-commit-authors --author \
+            "<$ID+$LOGIN@users.noreply.github.com>" || {
+            echo "::error::A person should open this pull request, so that its squash merge credits them."
+            exit 1
+          }
+
+      - name: Check the commits
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # The merge commit's parents: the base and the pull request.
+            range=HEAD^1..HEAD^2
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range=$BEFORE..HEAD
+          else
+            range=HEAD^!
+          fi
+          just check-commit-authors "$range"
+
   ci-passed:
-    needs: [ rust, java, ts, cpp, docs ]
+    needs: [ rust, java, ts, cpp, docs, security, commits ]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the justfiles for `just check-commit-authors`
+      pull-requests: read # read the message auto-merge saved
     steps:
-      - run: echo "${{ toJSON(needs) }}"
+      # GitHub fixes a squash commit's message when auto-merge is enabled,
+      # from the commits and description of that moment, and merges with it
+      # once this check passes. Read it live in the last job, so that one
+      # saved before commits it lists were rewritten is checked too.
+      - name: Check out the author check
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            justfile
+            */mod.just
+          sparse-checkout-cone-mode: false
+      - if: github.event_name == 'pull_request'
+        uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with: { tool: just }
+      - name: Check auto-merge's squash message
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          message=$(mktemp)
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" \
+            --jq '.auto_merge // empty | "\(.commit_title)\n\n\(.commit_message)"' \
+            >"$message"
+          just check-commit-authors --squash-message "$message" || {
+            echo "::error::Disable auto-merge, enable it again with a message that credits AI tools with Assisted-by: trailers, then rerun this job."
+            exit 1
+          }
+      - run: echo "${{ toJSON(needs) }}" # zizmor: ignore[template-injection]
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1

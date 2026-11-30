@@ -1,14 +1,13 @@
-import type { HeightMode, MltGeometryColumns, MltGeometryLayout } from "../../columns";
+import type { HeightMode, MltGeometryColumns, MltGeometryLayout } from "../../columns.ts";
 import {
     decodeLevel1LengthStream,
     decodeLevel1WithoutRingBufferLengthStream,
     decodeLevel2LengthStream,
     decodeRootLengthStream,
-} from "../geometryDecoder";
-import { EMPTY_I32, EMPTY_U32, allocI32, allocU8, allocU32, chargeBytes, checkScratchBytes } from "./binary";
-import { decodePredictedVertices } from "./predicted";
+} from "../geometryDecoder.ts";
+import { EMPTY_I32, EMPTY_U32, allocI32, allocU8, allocU32, chargeBytes, checkScratchBytes } from "./binary.ts";
 import {
-    LG_PREDICTED,
+    LG_MORTON,
     NO_Z,
     type ParsedStream,
     ST_DATA_VERTEX,
@@ -21,7 +20,7 @@ import {
     ST_OFF_VERTEX,
     decodeStreamI32,
     decodeStreamU32,
-} from "./stream";
+} from "./stream.ts";
 
 export const GEOM_POINT = 0;
 export const GEOM_LINESTRING = 1;
@@ -243,10 +242,8 @@ export function decodeGeometry02(
     let vertices: Int32Array;
     if (!vertexStream) {
         vertices = EMPTY_I32;
-    } else if (vertexStream.l === LG_PREDICTED) {
-        if (hasDict) throw new Error("predicted dict");
-        vertices = decodePredictedVertices(vertexStream.d, types, levels, vertexStream.n);
     } else {
+        if (hasDict && vertexStream.l !== LG_MORTON) throw new Error("vdict morton");
         vertices = decodeStreamI32(vertexStream, hasDict);
     }
 

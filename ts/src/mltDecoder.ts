@@ -1,14 +1,14 @@
-import type { MltColumnLayer, MltGeometryLayout, MltIdColumn, MltPropertyColumn } from "./columns";
-import FeatureTable from "./vector/featureTable";
-import { type Column, ScalarType } from "./metadata/tileset/tilesetMetadata";
-import IntWrapper from "./decoding/intWrapper";
-import { decodeStreamMetadata, type RleEncodedStreamMetadata } from "./metadata/tile/streamMetadataDecoder";
-import { VectorType } from "./vector/vectorType";
-import { Int32FlatVector } from "./vector/flat/int32FlatVector";
-import BitVector from "./vector/flat/bitVector";
-import { BooleanFlatVector } from "./vector/flat/booleanFlatVector";
-import { FloatFlatVector } from "./vector/flat/floatFlatVector";
-import { ObjectFlatVector } from "./vector/flat/objectFlatVector";
+import type { MltColumnLayer, MltGeometryLayout, MltIdColumn, MltPropertyColumn } from "./columns.ts";
+import FeatureTable from "./vector/featureTable.ts";
+import { type Column, ScalarType } from "./metadata/tileset/tilesetMetadata.ts";
+import IntWrapper from "./decoding/intWrapper.ts";
+import { decodeStreamMetadata, type RleEncodedStreamMetadata } from "./metadata/tile/streamMetadataDecoder.ts";
+import { VectorType } from "./vector/vectorType.ts";
+import { Int32FlatVector } from "./vector/flat/int32FlatVector.ts";
+import BitVector from "./vector/flat/bitVector.ts";
+import { BooleanFlatVector } from "./vector/flat/booleanFlatVector.ts";
+import { FloatFlatVector } from "./vector/flat/floatFlatVector.ts";
+import { ObjectFlatVector } from "./vector/flat/objectFlatVector.ts";
 import {
     decodeUnsignedConstInt32Stream,
     decodeUnsignedConstInt64Stream,
@@ -18,32 +18,32 @@ import {
     decodeSequenceInt32Stream,
     decodeSequenceInt64Stream,
     getVectorType,
-} from "./decoding/integerStreamDecoder";
-import { Int32SequenceVector } from "./vector/sequence/int32SequenceVector";
-import { Int64FlatVector } from "./vector/flat/int64FlatVector";
-import { Int64SequenceVector } from "./vector/sequence/int64SequenceVector";
-import type { IdVector } from "./vector/idVector";
-import { decodeVarintInt32 } from "./decoding/integerDecodingUtils";
-import { decodeGeometryColumn } from "./decoding/geometryDecoder";
-import { decodePropertyColumn } from "./decoding/propertyDecoder";
-import { Int32ConstVector } from "./vector/constant/int32ConstVector";
-import { Int64ConstVector } from "./vector/constant/int64ConstVector";
-import type GeometryScaling from "./decoding/geometryScaling";
-import { decodeBooleanRle } from "./decoding/decodingUtils";
-import { DoubleFlatVector } from "./vector/flat/doubleFlatVector";
-import { decodeEmbeddedTileSetMetadata } from "./metadata/tileset/embeddedTilesetMetadataDecoder";
-import { hasStreamCount, isGeometryColumn, isLogicalIdColumn } from "./metadata/tileset/typeMap";
-import type { StreamMetadata } from "./metadata/tile/streamMetadataDecoder";
-import type { GeometryVector } from "./vector/geometry/geometryVector";
-import { ConstGeometryVector } from "./vector/geometry/constGeometryVector";
-import { FlatGeometryVector } from "./vector/geometry/flatGeometryVector";
-import { createConstGpuVector } from "./vector/geometry/constGpuVector";
-import { createFlatGpuVector } from "./vector/geometry/flatGpuVector";
-import { GEOMETRY_TYPE } from "./vector/geometry/geometryType";
-import type { TopologyVector } from "./vector/geometry/topologyVector";
-import { VertexBufferType } from "./vector/geometry/vertexBufferType";
-import Vector from "./vector/vector";
-import { GpuVector } from "./vector/geometry/gpuVector";
+} from "./decoding/integerStreamDecoder.ts";
+import { Int32SequenceVector } from "./vector/sequence/int32SequenceVector.ts";
+import { Int64FlatVector } from "./vector/flat/int64FlatVector.ts";
+import { Int64SequenceVector } from "./vector/sequence/int64SequenceVector.ts";
+import type { IdVector } from "./vector/idVector.ts";
+import { decodeVarintInt32 } from "./decoding/integerDecodingUtils.ts";
+import { decodeGeometryColumn } from "./decoding/geometryDecoder.ts";
+import { decodePropertyColumn } from "./decoding/propertyDecoder.ts";
+import { Int32ConstVector } from "./vector/constant/int32ConstVector.ts";
+import { Int64ConstVector } from "./vector/constant/int64ConstVector.ts";
+import type GeometryScaling from "./decoding/geometryScaling.ts";
+import { decodeBooleanRle } from "./decoding/decodingUtils.ts";
+import { DoubleFlatVector } from "./vector/flat/doubleFlatVector.ts";
+import { decodeEmbeddedTileSetMetadata } from "./metadata/tileset/embeddedTilesetMetadataDecoder.ts";
+import { hasStreamCount, isGeometryColumn, isLogicalIdColumn } from "./metadata/tileset/typeMap.ts";
+import type { StreamMetadata } from "./metadata/tile/streamMetadataDecoder.ts";
+import type { GeometryVector } from "./vector/geometry/geometryVector.ts";
+import { ConstGeometryVector } from "./vector/geometry/constGeometryVector.ts";
+import { FlatGeometryVector } from "./vector/geometry/flatGeometryVector.ts";
+import { createConstGpuVector } from "./vector/geometry/constGpuVector.ts";
+import { createFlatGpuVector } from "./vector/geometry/flatGpuVector.ts";
+import { GEOMETRY_TYPE } from "./vector/geometry/geometryType.ts";
+import type { TopologyVector } from "./vector/geometry/topologyVector.ts";
+import { VertexBufferType } from "./vector/geometry/vertexBufferType.ts";
+import Vector from "./vector/vector.ts";
+import { GpuVector } from "./vector/geometry/gpuVector.ts";
 import {
     allocF32,
     allocF64,
@@ -54,9 +54,9 @@ import {
     allocU64,
     chargeBytes,
     resetBudget,
-} from "./decoding/v2/binary";
-import { vertexIndexAt } from "./decoding/v2/geometry";
-import { decodeSingleLayer02 } from "./decoding/v2/layer";
+} from "./decoding/v2/binary.ts";
+import { vertexIndexAt } from "./decoding/v2/geometry.ts";
+import { decodeSingleLayer02 } from "./decoding/v2/layer.ts";
 
 /**
  * Decodes a tile with embedded metadata (Tag 0x01 and Tag 0x02 formats).

@@ -404,6 +404,15 @@ impl WireVersion {
         }
     }
 
+    /// The `FastPFor` block size and word order used by this format.
+    #[must_use]
+    pub(crate) fn fastpfor_kind(self) -> FastPForKind {
+        match self {
+            Self::V01 => FastPForKind::Block256Be,
+            Self::V02 => FastPForKind::Block128Le,
+        }
+    }
+
     /// The RLE stream data layout used by this format.
     #[must_use]
     pub(crate) fn rle_layout(self) -> RleLayout {
@@ -439,16 +448,13 @@ pub enum Tessellation {
 /// Encoder defaults for one kind of tile consumer, which explicit settings override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Profile {
-    /// Tiles served with gzip, brotli or zstd, as `MapLibre GL JS` fetches them: no triangles,
-    /// which it ignores, no extensions, every competing encoding ranked by deflated size, and
-    /// under v2 predicted vertices. [`Network::Offline`] is the uncompressed profile instead:
-    /// the extensions, ranked by stored size.
+    /// `MapLibre GL JS`: no triangles, which it ignores, and no `FastPFOR` or `FSST` unless [`Network::Offline`], since they lose bytes after HTTP compression, and under v2 no Boolean RLE presence.
     Web(Network),
     /// `MapLibre Native`: [`Tessellation::Auto`] on this network and every codec.
     Native(Network),
-    /// The fewest stored bytes: no triangles, Hilbert and feature-ID sort, and every extension.
+    /// The fewest stored bytes: no triangles, Hilbert and feature-ID sort, and under v2 ALP floats, second-order deltas and Boolean RLE presence.
     MinSize,
-    /// Small binary diffs between releases: no triangles, no `FSST`, `FastPFOR` or shared dictionaries.
+    /// Small binary diffs between releases: no triangles, no `FSST`, `FastPFOR` or shared dictionaries, and under v2 second-order deltas but no Boolean RLE presence.
     Diffable,
     /// The quickest encode: no triangles, sorts or optional codecs, so tiles come out larger.
     FastEncoding,
@@ -511,27 +517,30 @@ pub struct EncoderConfig {
     allow_fastpfor: bool,
     /// Allow string grouping into shared dictionaries
     allow_shared_dict: bool,
-    /// Allow the v2 byte-RLE presence coding, an extension
+    /// Allow the v2-only Framed, Exception-Free ALP float encoding
     #[cfg(feature = "unstable-v2")]
-    allow_presence_rle: bool,
+    allow_float_alp: bool,
+    /// Allow the v2-only bit-packed physical encoding for dictionary code streams
+    #[cfg(feature = "unstable-v2")]
+    allow_packed_dict_codes: bool,
     /// Code a nested struct's or map's row shapes instead of per-field presence or per-entry keys.
     #[cfg(feature = "unstable-v2")]
     allow_row_shapes: bool,
     /// Let a tessellated all-polygon layer store its triangles without the outlines.
     #[cfg(feature = "unstable-v2")]
     allow_triangles_only: bool,
-    /// Allow the v2-only predicted vertex encoding
+    /// Allow the v2-only second-order delta encodings of integer streams
     #[cfg(feature = "unstable-v2")]
-    allow_predicted_vertices: bool,
-    /// Allow the vertex dictionary layouts (Morton and Hilbert sorted dictionaries with offsets)
-    allow_vertex_dict: bool,
-    /// Rank competing encodings by their deflated size instead of their stored size
-    compressed_selection: bool,
+    allow_delta2: bool,
+    /// Allow the v2-only Boolean RLE coding of presence and bool bitfields
+    #[cfg(feature = "unstable-v2")]
+    allow_presence_rle: bool,
 }
 impl EncoderConfig {
     /// The settings `profile` picks, which the `with_*` methods override.
     #[must_use]
     pub fn from_profile(profile: Profile) -> Self {
+        // ALP is on only in `MinSize`.
         match profile {
             Profile::Native(network) => Self {
                 #[cfg(feature = "unstable-v2")]
@@ -545,41 +554,42 @@ impl EncoderConfig {
                 allow_fastpfor: true,
                 allow_shared_dict: true,
                 #[cfg(feature = "unstable-v2")]
-                allow_presence_rle: true,
+                allow_float_alp: false,
                 #[cfg(feature = "unstable-v2")]
                 allow_row_shapes: false,
                 #[cfg(feature = "unstable-v2")]
+                allow_packed_dict_codes: true,
+                #[cfg(feature = "unstable-v2")]
                 allow_triangles_only: false,
                 #[cfg(feature = "unstable-v2")]
-                allow_predicted_vertices: false,
-                allow_vertex_dict: true,
-                compressed_selection: false,
+                allow_delta2: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_presence_rle: true,
             },
-            Profile::Web(network) => {
-                let uncompressed = network == Network::Offline;
-                Self {
-                    #[cfg(feature = "unstable-v2")]
-                    wire_version: WireVersion::V01,
-                    tessellation: Tessellation::Off,
-                    attempt_spatial_morton_sort: false,
-                    attempt_spatial_hilbert_sort: false,
-                    attempt_id_sort: false,
-                    vertex_sort: false,
-                    allow_fsst: uncompressed,
-                    allow_fastpfor: uncompressed,
-                    allow_shared_dict: true,
-                    #[cfg(feature = "unstable-v2")]
-                    allow_presence_rle: uncompressed,
-                    #[cfg(feature = "unstable-v2")]
-                    allow_row_shapes: false,
-                    #[cfg(feature = "unstable-v2")]
-                    allow_triangles_only: false,
-                    #[cfg(feature = "unstable-v2")]
-                    allow_predicted_vertices: !uncompressed,
-                    allow_vertex_dict: true,
-                    compressed_selection: !uncompressed,
-                }
-            }
+            Profile::Web(network) => Self {
+                #[cfg(feature = "unstable-v2")]
+                wire_version: WireVersion::V01,
+                tessellation: Tessellation::Off,
+                attempt_spatial_morton_sort: false,
+                attempt_spatial_hilbert_sort: false,
+                attempt_id_sort: false,
+                vertex_sort: false,
+                allow_fsst: network == Network::Offline,
+                allow_fastpfor: network == Network::Offline,
+                allow_shared_dict: true,
+                #[cfg(feature = "unstable-v2")]
+                allow_float_alp: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_row_shapes: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_packed_dict_codes: true,
+                #[cfg(feature = "unstable-v2")]
+                allow_triangles_only: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_delta2: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_presence_rle: false,
+            },
             Profile::MinSize => Self {
                 #[cfg(feature = "unstable-v2")]
                 wire_version: WireVersion::V01,
@@ -592,17 +602,19 @@ impl EncoderConfig {
                 allow_fastpfor: true,
                 allow_shared_dict: true,
                 #[cfg(feature = "unstable-v2")]
-                allow_presence_rle: true,
+                allow_float_alp: true,
                 #[cfg(feature = "unstable-v2")]
                 allow_row_shapes: false,
                 #[cfg(feature = "unstable-v2")]
+                allow_packed_dict_codes: true,
+                #[cfg(feature = "unstable-v2")]
                 allow_triangles_only: false,
                 #[cfg(feature = "unstable-v2")]
-                allow_predicted_vertices: false,
-                allow_vertex_dict: true,
-                compressed_selection: false,
+                allow_delta2: true,
+                #[cfg(feature = "unstable-v2")]
+                allow_presence_rle: true,
             },
-            Profile::Diffable | Profile::FastEncoding => Self {
+            Profile::Diffable => Self {
                 #[cfg(feature = "unstable-v2")]
                 wire_version: WireVersion::V01,
                 tessellation: Tessellation::Off,
@@ -614,15 +626,41 @@ impl EncoderConfig {
                 allow_fastpfor: false,
                 allow_shared_dict: false,
                 #[cfg(feature = "unstable-v2")]
-                allow_presence_rle: false,
+                allow_float_alp: false,
                 #[cfg(feature = "unstable-v2")]
                 allow_row_shapes: false,
                 #[cfg(feature = "unstable-v2")]
+                allow_packed_dict_codes: true,
+                #[cfg(feature = "unstable-v2")]
                 allow_triangles_only: false,
                 #[cfg(feature = "unstable-v2")]
-                allow_predicted_vertices: false,
-                allow_vertex_dict: true,
-                compressed_selection: false,
+                allow_delta2: true,
+                #[cfg(feature = "unstable-v2")]
+                allow_presence_rle: false,
+            },
+            Profile::FastEncoding => Self {
+                #[cfg(feature = "unstable-v2")]
+                wire_version: WireVersion::V01,
+                tessellation: Tessellation::Off,
+                attempt_spatial_morton_sort: false,
+                attempt_spatial_hilbert_sort: false,
+                attempt_id_sort: false,
+                vertex_sort: false,
+                allow_fsst: false,
+                allow_fastpfor: false,
+                allow_shared_dict: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_float_alp: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_row_shapes: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_packed_dict_codes: true,
+                #[cfg(feature = "unstable-v2")]
+                allow_triangles_only: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_delta2: false,
+                #[cfg(feature = "unstable-v2")]
+                allow_presence_rle: false,
             },
         }
     }
@@ -671,8 +709,12 @@ impl EncoderConfig {
     /// The `FastPFor` encoding to race, or `None` when `FastPFor` is switched off.
     #[must_use]
     pub(crate) fn fastpfor(self) -> Option<PhysicalEncoding> {
+        #[cfg(feature = "unstable-v2")]
+        let kind = self.wire_version.fastpfor_kind();
+        #[cfg(not(feature = "unstable-v2"))]
+        let kind = FastPForKind::Block256Be;
         self.allow_fastpfor
-            .then_some(PhysicalEncoding::FastPFor(FastPForKind::Block256Be))
+            .then_some(PhysicalEncoding::FastPFor(kind))
     }
 
     #[must_use]
@@ -704,20 +746,11 @@ impl EncoderConfig {
         return false;
     }
 
-    /// Whether v2 presence bitfields may be byte-RLE coded, an extension.
+    /// Whether float columns may use Framed, Exception-Free ALP, which only v2 can express.
     #[cfg(feature = "unstable-v2")]
     #[must_use]
-    pub fn allow_presence_rle(self) -> bool {
-        self.allow_presence_rle
-    }
-
-    /// Allow v2 presence bitfields and bool columns to store their bitmap byte-RLE coded, as v1 does.
-    /// An extension: tiles served with transport compression store the bitmap as it is.
-    #[cfg(feature = "unstable-v2")]
-    #[must_use]
-    pub fn with_presence_rle(mut self, enabled: bool) -> Self {
-        self.allow_presence_rle = enabled;
-        self
+    pub fn allow_float_alp(self) -> bool {
+        self.allow_float_alp && self.wire_version != WireVersion::V01
     }
 
     #[cfg(feature = "unstable-v2")]
@@ -746,6 +779,36 @@ impl EncoderConfig {
     #[must_use]
     pub fn with_triangles_only(mut self, enabled: bool) -> Self {
         self.allow_triangles_only = enabled;
+        self
+    }
+
+    /// Whether integer streams may store the deltas of their deltas, which only v2 can express.
+    #[cfg(feature = "unstable-v2")]
+    #[must_use]
+    pub fn allow_delta2(self) -> bool {
+        self.allow_delta2 && self.wire_version != WireVersion::V01
+    }
+
+    /// Allow integer streams to store the deltas of their deltas.
+    #[cfg(feature = "unstable-v2")]
+    #[must_use]
+    pub fn with_delta2(mut self, enabled: bool) -> Self {
+        self.allow_delta2 = enabled;
+        self
+    }
+
+    /// Whether presence and bool bitfields may be stored as Boolean RLE, which only v2 can express.
+    #[cfg(feature = "unstable-v2")]
+    #[must_use]
+    pub fn allow_presence_rle(self) -> bool {
+        self.allow_presence_rle && self.wire_version != WireVersion::V01
+    }
+
+    /// Allow presence and bool bitfields to be stored as Boolean RLE.
+    #[cfg(feature = "unstable-v2")]
+    #[must_use]
+    pub fn with_presence_rle(mut self, enabled: bool) -> Self {
+        self.allow_presence_rle = enabled;
         self
     }
 
@@ -795,47 +858,27 @@ impl EncoderConfig {
         self
     }
 
-    /// Whether vertex streams may be predicted from the layer's topology, which only v2 can express.
+    /// Allow float columns to store each value as a decimal-scaled integer.
     #[cfg(feature = "unstable-v2")]
     #[must_use]
-    pub fn allow_predicted_vertices(self) -> bool {
-        self.allow_predicted_vertices && self.wire_version != WireVersion::V01
-    }
-
-    /// Allow plain vertex streams to store each vertex as what a guess from the vertices before it
-    /// misses, or as a copy of earlier vertices.
-    #[cfg(feature = "unstable-v2")]
-    #[must_use]
-    pub fn with_predicted_vertices(mut self, enabled: bool) -> Self {
-        self.allow_predicted_vertices = enabled;
+    pub fn with_float_alp(mut self, enabled: bool) -> Self {
+        self.allow_float_alp = enabled;
         self
     }
 
-    /// Whether the vertex dictionary layouts may compete with plain vertex streams.
+    /// Whether dictionary code streams may be stored bit-packed.
+    #[cfg(feature = "unstable-v2")]
     #[must_use]
-    pub fn allow_vertex_dict(self) -> bool {
-        self.allow_vertex_dict
+    pub fn allow_packed_dict_codes(self) -> bool {
+        self.allow_packed_dict_codes && self.wire_version != WireVersion::V01
     }
 
-    /// Allow the Morton and Hilbert vertex dictionary layouts.
+    /// Allow dictionary code streams to store every code in the same
+    /// `ceil(log2(dict_len))` bits instead of a varint each.
+    #[cfg(feature = "unstable-v2")]
     #[must_use]
-    pub fn with_vertex_dict(mut self, enabled: bool) -> Self {
-        self.allow_vertex_dict = enabled;
-        self
-    }
-
-    /// Whether competing encodings are ranked by their deflated size.
-    /// Without the `compressed-selection` feature they are always ranked by stored size.
-    #[must_use]
-    pub fn compressed_selection(self) -> bool {
-        self.compressed_selection && cfg!(feature = "compressed-selection")
-    }
-
-    /// Rank competing encodings by the size they deflate to, as a proxy for the size a tile
-    /// takes after the HTTP compression it is served with, instead of by their stored size.
-    #[must_use]
-    pub fn with_compressed_selection(mut self, enabled: bool) -> Self {
-        self.compressed_selection = enabled;
+    pub fn with_packed_dict_codes(mut self, enabled: bool) -> Self {
+        self.allow_packed_dict_codes = enabled;
         self
     }
 }
@@ -849,6 +892,14 @@ pub enum StrEncoding {
     FsstDict,
     FrontDict,
     FsstFrontDict,
+}
+
+/// How to encode a float column, pinned rather than costed against the alternatives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloatEncoding {
+    None,
+    #[cfg(feature = "unstable-v2")]
+    Alp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -975,6 +1026,9 @@ pub struct ExplicitEncoder {
     /// Return the string encoding strategy for a string property column.
     #[dbg(skip)]
     pub get_str_encoding: Box<dyn Fn(&str) -> StrEncoding>,
+    /// Return the logical encoding for a float property column.
+    #[dbg(skip)]
+    pub get_float_encoding: Box<dyn Fn(&str) -> FloatEncoding>,
 }
 
 #[cfg(all(test, feature = "unstable-v2"))]

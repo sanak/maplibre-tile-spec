@@ -1,9 +1,9 @@
-import type IntWrapper from "../../decoding/intWrapper";
-import { decodeVarintInt32 } from "../../decoding/integerDecodingUtils";
-import type { Column, FeatureTableSchema, Field, TileSetMetadata } from "./tilesetMetadata";
-import { ColumnTypeCode, columnTypeHasChildren, columnTypeHasName, decodeColumnType } from "./typeMap";
+import type IntWrapper from "../../decoding/intWrapper.ts";
+import { decodeVarintInt32 } from "../../decoding/integerDecodingUtils.ts";
+import type { Column, FeatureTableSchema, Field, TileSetMetadata } from "./tilesetMetadata.ts";
+import { ColumnTypeCode, columnTypeHasChildren, columnTypeHasName, decodeColumnType } from "./typeMap.ts";
 
-const textDecoder = new TextDecoder();
+const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 const SUPPORTED_COLUMN_TYPES = "0-3(ID), 4(GEOMETRY), 10-29(scalars), 30(STRUCT), 31(MAP)";
 const SUPPORTED_FIELD_TYPES = "10-29(scalars), 30(STRUCT), 31(MAP)";

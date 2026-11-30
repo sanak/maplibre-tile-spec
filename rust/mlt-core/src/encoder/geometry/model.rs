@@ -15,7 +15,4 @@ pub enum VertexBufferType {
     /// componentwise-delta encoded. Each vertex position in the stream is replaced
     /// by its index into that dictionary.
     Hilbert,
-    /// Standard 2D `(x, y)` pairs as predicted vertices over the layer's runs.
-    /// Only v2 can write it.
-    Predicted,
 }

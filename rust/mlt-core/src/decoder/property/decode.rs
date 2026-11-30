@@ -34,10 +34,10 @@ impl<'a> RawPresence<'a> {
 }
 
 impl<'a> RawFloats<'a> {
-    /// Decode the column, reading whichever stream set its encoding uses.
+    /// Decode the column as its encoding says.
     fn decode<T>(self, dec: &mut Decoder) -> MltResult<ParsedScalar<'a, T>>
     where
-        T: Copy + PartialEq + num_traits::FromBytes,
+        T: Copy + PartialEq + num_traits::FromBytes + crate::codecs::float::FloatValue,
         for<'b> <T as num_traits::FromBytes>::Bytes: TryFrom<&'b [u8]>,
     {
         let (name, presence) = (self.name, self.presence.clone());
@@ -45,15 +45,21 @@ impl<'a> RawFloats<'a> {
         ParsedScalar::from_parts(name, presence, values, dec)
     }
 
-    /// Decode just the values, whichever stream set the encoding uses to hold them.
+    /// Decode just the values, as the encoding says.
     pub(crate) fn decode_values<T>(self, dec: &mut Decoder) -> MltResult<Vec<T>>
     where
-        T: Copy + PartialEq + num_traits::FromBytes,
+        T: Copy + PartialEq + num_traits::FromBytes + crate::codecs::float::FloatValue,
         for<'b> <T as num_traits::FromBytes>::Bytes: TryFrom<&'b [u8]>,
     {
-        match self.encoding {
-            RawFloatsEncoding::Single(data) => data.decode_floats::<T>(dec),
-        }
+        Ok(match self.encoding {
+            RawFloatsEncoding::Single(data) => data.decode_floats::<T>(dec)?,
+            #[cfg(feature = "unstable-v2")]
+            RawFloatsEncoding::Alp { params, data } => {
+                let codes = data.decode_alp_codes(params, dec)?;
+                dec.consume_items::<T>(codes.len())?;
+                crate::codecs::alp::decode::<T>(&codes, params.scale)
+            }
+        })
     }
 }
 

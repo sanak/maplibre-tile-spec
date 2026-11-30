@@ -5,7 +5,7 @@ import { parse, join } from "node:path";
 import { VectorTile, type VectorTileFeature } from "@mapbox/vector-tile";
 import { PbfReader } from "pbf";
 
-import { type FeatureTable, type Feature, decodeTile } from ".";
+import { type FeatureTable, type Feature, decodeTile } from "./index.ts";
 import path from "node:path";
 import fs from "node:fs";
 
@@ -127,7 +127,25 @@ function comparePlainGeometryEncodedTile(mlt: FeatureTable[], mvt: VectorTile) {
             removeEmptyStrings(mvtProperties);
             removeEmptyStrings(mltProperties);
             acceptStringifiedNumbers(mltProperties, mvtProperties);
+            acceptStrippedLeadingBom(mltProperties, mvtProperties);
             assert.deepEqual(mltProperties, mvtProperties);
+        }
+    }
+}
+
+/**
+ * Some v2 expected OMT fixtures were converted via a reader that stripped a leading UTF-8 BOM
+ * (`U+FEFF`) from string values, while `pbf` 5.2+ preserves the BOM from the MVT source.
+ */
+function acceptStrippedLeadingBom(mltProperties: Record<string, any>, mvtProperties: Record<string, any>) {
+    for (const key of Object.keys(mvtProperties)) {
+        const mvtValue = mvtProperties[key];
+        if (
+            typeof mvtValue === "string" &&
+            mvtValue.charCodeAt(0) === 0xfeff &&
+            mltProperties[key] === mvtValue.slice(1)
+        ) {
+            mvtProperties[key] = mltProperties[key];
         }
     }
 }

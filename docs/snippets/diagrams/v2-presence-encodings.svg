@@ -1,0 +1,32 @@
+<svg class="mlt-diagram" viewBox="0 0 710 110" role="img" aria-label="Six present values among 64, at 10 to 15, stored as a bitmap in 8 bytes and as a Boolean RLE literal run of 2 bytes and a repeated run of 6 zero bytes in 5 bytes" xmlns="http://www.w3.org/2000/svg">
+<text class="row" x="0" y="14">Bitmap<tspan class="muted"> 8 B</tspan></text>
+<rect class="plain" x="130" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="165" y="14">00</text>
+<rect class="f1" x="202" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="237" y="14">FC</text>
+<rect class="plain" x="274" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="309" y="14">00</text>
+<rect class="plain" x="346" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="381" y="14">00</text>
+<rect class="plain" x="418" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="453" y="14">00</text>
+<rect class="plain" x="490" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="525" y="14">00</text>
+<rect class="plain" x="562" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="597" y="14">00</text>
+<rect class="plain" x="634" y="0" width="70" height="28" rx="3"/>
+<text class="cell" x="669" y="14">00</text>
+<text class="row" x="0" y="74">Boolean RLE<tspan class="t1"> 5 B</tspan></text>
+<rect class="plain" x="130" y="60" width="70" height="28" rx="3"/>
+<text class="cell" x="165" y="74">FE</text>
+<rect class="plain" x="202" y="60" width="70" height="28" rx="3"/>
+<text class="cell" x="237" y="74">00</text>
+<rect class="f1" x="274" y="60" width="70" height="28" rx="3"/>
+<text class="cell" x="309" y="74">FC</text>
+<rect class="plain" x="346" y="60" width="70" height="28" rx="3"/>
+<text class="cell" x="381" y="74">03</text>
+<rect class="plain" x="418" y="60" width="70" height="28" rx="3"/>
+<text class="cell" x="453" y="74">00</text>
+<text class="muted small mid" x="238" y="102">literal 2</text>
+<text class="muted small mid" x="417" y="102">repeat 6</text>
+</svg>

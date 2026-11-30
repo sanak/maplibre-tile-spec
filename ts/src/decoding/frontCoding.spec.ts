@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeFrontCoded } from "./frontCoding";
+import { decodeFrontCoded } from "./frontCoding.ts";
 
 const text = (bytes: Uint8Array, offsets: Uint32Array, i: number) =>
     Buffer.from(bytes.subarray(offsets[i], offsets[i + 1])).toString("utf8");

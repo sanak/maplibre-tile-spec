@@ -1,5 +1,5 @@
-import { decodeRawTileLayers } from "./decoding/v2/layer";
-import { isBitSet } from "./decoding/v2/presence";
+import { decodeRawTileLayers } from "./decoding/v2/layer.ts";
+import { isBitSet } from "./decoding/v2/presence.ts";
 
 export enum MltGeometryType {
     Point = 0,

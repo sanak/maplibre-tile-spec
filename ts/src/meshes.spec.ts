@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { cursor, resetBudget, setOwnProp } from "./decoding/v2/binary";
-import { PRES_BYTE_RLE, readPresenceBits } from "./decoding/v2/presence";
-import { sliceStrings } from "./decoding/v2/strings";
+import { cursor, decodeAlpFloats, parseAlpScale, resetBudget, setOwnProp } from "./decoding/v2/binary.ts";
+import { PRES_BYTE_RLE, readPresenceBits } from "./decoding/v2/presence.ts";
+import { sliceStrings } from "./decoding/v2/strings.ts";
 import {
     columnValue,
     decodeTile,
@@ -20,8 +20,8 @@ import {
     meshTriangles,
     tileGeoJson,
     toElevation,
-} from "./index";
-import { featureTablesToFeatureCollection } from "./vector/featureTablesToGeoJson";
+} from "./index.ts";
+import { featureTablesToFeatureCollection } from "./vector/featureTablesToGeoJson.ts";
 import { compareWithTolerance } from "../../test/synthetic/synthetic-test-utils";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
@@ -170,8 +170,15 @@ describe("MLT v2 3D Meshes, Z-axis, M-values, and Columnar APIs", () => {
         expect(() => decodeTileColumns(readSynthetic02("props_str_dict").mlt, { maxBytes: 8 })).toThrow(RangeError);
     });
 
-    it("enforces ByteRLE presence bounds, multibyte UTF-8 bounds, __proto__ safety, and block framing", () => {
+    it("enforces exact ALP two-step IEEE-754 rounding, ByteRLE presence bounds, multibyte UTF-8 bounds, __proto__ safety, and block framing", () => {
         resetBudget();
+        // Exact Rust reference case: 3 * 1e0 * 1e-1 === 0.30000000000000004 (differs from 3 / 10 === 0.3)
+        const alp03 = decodeAlpFloats([0], BigInt(3), parseAlpScale(1), false) as Float64Array;
+        expect(Object.is(alp03[0], 3 * 1 * 1e-1)).toBe(true);
+        const bigCode = BigInt(1) << BigInt(55);
+        const alpBig = decodeAlpFloats([0], bigCode, parseAlpScale(0), false) as Float64Array;
+        expect(alpBig[0]).toBe(Number(bigCode));
+
         // 24 present bits followed by 24 absent bits: [0x00, 0xFF] repeats 0xFF x3, [0x00, 0x00] repeats 0x00 x3
         const rleMask = readPresenceBits(cursor(new Uint8Array([0x00, 0xff, 0x00, 0x00])), 48, PRES_BYTE_RLE);
         expect(Array.from(rleMask)).toEqual([0xff, 0xff, 0xff, 0x00, 0x00, 0x00]);
@@ -231,7 +238,7 @@ describe("MLT v2 3D Meshes, Z-axis, M-values, and Columnar APIs", () => {
             readSynthetic02("nested_struct_shapes").mlt,
             readSynthetic02("mesh_mvalues_both").mlt,
             readSynthetic02("z_poly_hole_tes").mlt,
-            readSynthetic02("poly_hole_tes_predicted").mlt,
+            readSynthetic02("prop_f64_alp").mlt,
         ];
 
         // 1. Every strict prefix truncation must throw cleanly (or decode empty at length 0)

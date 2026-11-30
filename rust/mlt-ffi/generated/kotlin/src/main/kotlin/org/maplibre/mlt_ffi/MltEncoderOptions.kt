@@ -55,12 +55,22 @@ internal interface MltEncoderOptionsLib : Library {
         enabled: Boolean,
     ): Unit
 
-    fun MltEncoderOptions_set_allow_predicted_vertices(
+    fun MltEncoderOptions_set_allow_delta2(
         handle: Pointer,
         enabled: Boolean,
     ): Unit
 
     fun MltEncoderOptions_set_allow_presence_rle(
+        handle: Pointer,
+        enabled: Boolean,
+    ): Unit
+
+    fun MltEncoderOptions_set_allow_float_alp(
+        handle: Pointer,
+        enabled: Boolean,
+    ): Unit
+
+    fun MltEncoderOptions_set_allow_packed_dict_codes(
         handle: Pointer,
         enabled: Boolean,
     ): Unit
@@ -189,17 +199,31 @@ class MltEncoderOptions internal constructor(
     }
 
     /**
-     * v2 only: allow plain vertex streams to be stored as predicted vertices.
+     * v2 only: allow integer streams to store the deltas of their deltas.
      */
-    fun setAllowPredictedVertices(enabled: Boolean) {
-        val returnVal = lib.MltEncoderOptions_set_allow_predicted_vertices(handle, enabled)
+    fun setAllowDelta2(enabled: Boolean) {
+        val returnVal = lib.MltEncoderOptions_set_allow_delta2(handle, enabled)
     }
 
     /**
-     * v2 only: allow presence bitfields and bool columns to be byte-RLE coded, an extension.
+     * v2 only: allow presence and bool bitfields to be stored as Boolean RLE.
      */
     fun setAllowPresenceRle(enabled: Boolean) {
         val returnVal = lib.MltEncoderOptions_set_allow_presence_rle(handle, enabled)
+    }
+
+    /**
+     * v2 only: allow float columns to store each value as a decimal-scaled integer (ALP).
+     */
+    fun setAllowFloatAlp(enabled: Boolean) {
+        val returnVal = lib.MltEncoderOptions_set_allow_float_alp(handle, enabled)
+    }
+
+    /**
+     * v2 only: allow dictionary code streams to be bit-packed.
+     */
+    fun setAllowPackedDictCodes(enabled: Boolean) {
+        val returnVal = lib.MltEncoderOptions_set_allow_packed_dict_codes(handle, enabled)
     }
 
     /**
