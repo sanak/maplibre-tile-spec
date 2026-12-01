@@ -7,7 +7,7 @@ The `mlt` binary provides several commands for working with MLT files:
 * **`dump`** - Parse an MLT file and dump raw layer data without decoding
 * **`decode`** - Parse an MLT file, decode all layers, and dump the result (supports text and `GeoJSON` output)
 * **`hexdump`** - Annotated byte/bit-level hexdump of an MLT file's metadata and stream payloads
-* **`convert`** - Convert MVT or MLT tile files and MVT `.mbtiles`/`.pmtiles` archives to MLT, or tile a `GeoJSON` file, including 3D positions, or the buildings of `CityGML` and `CityJSON` files into MLT files
+* **`convert`** - Convert MVT or MLT tile files and MVT `.mbtiles`/`.pmtiles` archives to MLT, or tile a `GeoJSON` file, including 3D positions, or the buildings of `CityGML`, `CityJSON` and glTF files into MLT files
 * **`ui`** - Interactive terminal visualizer for MLT files
 
 ### Format conversion
@@ -64,8 +64,11 @@ An altitude is metres above mean sea level unless `--height-mode relative-to-gro
 
 ### Tiling buildings
 
-`convert` also tiles the buildings of a `CityGML` 2.0 or 3.0 `.gml` file or a `CityJSON`
-`.city.json` file, or of a directory of them in either format, into a directory of `z/x/y.mlt`
+[`docs/meshes/README.md`](../../docs/meshes/README.md) walks through a whole run, from downloading a
+city model to reading the tiles in JavaScript.
+
+`convert` also tiles the buildings of a `CityGML` 2.0 or 3.0 `.gml` file, a `CityJSON`
+`.city.json` file or a glTF 2.0 `.glb` or `.gltf` file, or of a directory of them, into a directory of `z/x/y.mlt`
 tiles with one layer of the `Meshes` layout of
 [`docs/specification/v2.md`](../../docs/specification/v2.md#meshes). Like a `GeoJSON` input, it
 needs `--mlt-version 2` and `--max-zoom`, and takes `--min-zoom` (0), `--layer` (the input's file
@@ -115,7 +118,22 @@ merged blocks start at `z = 0`.
 
 With `--fix-mislabelled-crs`, a file whose coordinates lie more than 1 degree from the input's
 other files in the CRS it names, but near them in the CRS most files name, is read in the latter
-with a warning.
+with a warning. `--crs`, such as `EPSG:25832`, overrides the CRS the files name.
+
+A glTF file names no CRS, so it needs `--crs`. `--origin x,y[,z]` adds a point in that CRS to every
+position of a model in local metres, and `--up-axis z` reads a model that is `+Z` up instead of
+glTF's `+Y` up:
+
+```bash
+mlt convert cathedral.glb tiles --mlt-version 2 --max-zoom 17 --crs EPSG:25832 --origin 356551,5645281
+```
+
+Each node of the default scene that draws a mesh becomes one LOD2 feature, transformed to the
+scene, with the node name, or else the mesh name, as its `gml_id` and the node's `extras` as its
+attributes. A triangle's part comes from its material name when that is a `CityGML` surface type
+or contains `roof`, `wall`, `ground`, `window` or `door`, or else from its normal; materials named
+`ClosureSurface` and other hidden surfaces are left out. Draco and meshopt compression are not
+read.
 
 ### Visualizer
 

@@ -1,8 +1,9 @@
-//! `mlt convert <city model> <dir>`: tile the buildings of `CityGML` and `CityJSON` files into a `z/x/y.mlt` tree of v2 `Meshes` layers.
+//! `mlt convert <city model> <dir>`: tile the buildings of `CityGML`, `CityJSON` and glTF files into a `z/x/y.mlt` tree of v2 `Meshes` layers.
 
 mod citygml;
 mod cityjson;
 mod crs;
+mod gltf;
 mod lods;
 mod merge;
 mod mesh;
@@ -52,10 +53,11 @@ pub(super) fn strip_suffix_ignore_case<'a>(name: &'a str, suffix: &str) -> Optio
 pub(super) enum Format {
     CityGml,
     CityJson,
+    Gltf,
 }
 
 impl Format {
-    /// The format of the file `path` by its name: `.gml` or `.xml` for `CityGML`, `.city.json` for `CityJSON`.
+    /// The format of the file `path` by its name: `.gml` or `.xml` for `CityGML`, `.city.json` for `CityJSON`, `.glb` or `.gltf` for glTF.
     fn of_file(path: &Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
         let ends_with = |suffix: &str| strip_suffix_ignore_case(name, suffix).is_some();
@@ -63,6 +65,8 @@ impl Format {
             Some(Self::CityJson)
         } else if ends_with(".gml") || ends_with(".xml") {
             Some(Self::CityGml)
+        } else if ends_with(".glb") || ends_with(".gltf") {
+            Some(Self::Gltf)
         } else {
             None
         }
@@ -72,21 +76,24 @@ impl Format {
         match self {
             Self::CityGml => "CityGML",
             Self::CityJson => "CityJSON",
+            Self::Gltf => "glTF",
         }
     }
 
-    /// The member that names the CRS of a file.
-    fn crs_member(self) -> &'static str {
+    /// The member that names the CRS of a file, `None` for glTF, which names none.
+    fn crs_member(self) -> Option<&'static str> {
         match self {
-            Self::CityGml => "srsName",
-            Self::CityJson => "referenceSystem",
+            Self::CityGml => Some("srsName"),
+            Self::CityJson => Some("referenceSystem"),
+            Self::Gltf => None,
         }
     }
 
-    fn parse(self, path: &Path) -> AnyResult<SourceDocument> {
+    fn parse(self, path: &Path, placement: &gltf::Placement) -> AnyResult<SourceDocument> {
         match self {
             Self::CityGml => citygml::parse(BufReader::new(File::open(path)?)),
             Self::CityJson => cityjson::parse(&fs::read(path)?),
+            Self::Gltf => gltf::parse(path, placement),
         }
     }
 }
@@ -161,6 +168,8 @@ struct Reader<'a> {
     lod: Option<Lod>,
     /// The attribute holding each building's ground height, if `--ground-attribute` names one.
     ground_attribute: Option<&'a str>,
+    /// Where the positions of glTF files lie in the input CRS.
+    placement: gltf::Placement,
 }
 
 impl Reader<'_> {
@@ -172,14 +181,19 @@ impl Reader<'_> {
         format: Format,
         epsg: Option<u16>,
     ) -> AnyResult<Option<SourceFile>> {
-        let mut document = format.parse(path)?;
+        let mut document = format.parse(path, &self.placement)?;
         if document.city_objects.is_empty() {
             return Ok(None);
         }
         let epsg = if let Some(epsg) = epsg {
             epsg
         } else {
-            let member = format.crs_member();
+            let member = format.crs_member().with_context(|| {
+                format!(
+                    "a {} file names no CRS, so it needs --crs, such as --crs EPSG:25832",
+                    format.name()
+                )
+            })?;
             let crs = document
                 .crs
                 .as_deref()
@@ -236,9 +250,22 @@ pub(super) fn convert(args: &ConvertArgs, reencoder: &Reencoder) -> AnyResult<()
         .map(str::parse::<Lod>)
         .transpose()
         .context("reading --lod")?;
+    let crs = args
+        .crs
+        .as_deref()
+        .map(|crs| {
+            epsg_of_srs_name(crs)
+                .or_else(|| crs.trim().parse().ok())
+                .with_context(|| format!("--crs {crs:?} names no EPSG code, such as EPSG:25832"))
+        })
+        .transpose()?;
     let reader = Reader {
         lod,
         ground_attribute: args.ground_attribute.as_deref(),
+        placement: gltf::Placement {
+            origin: args.origin.map_or([0.0; 3], |o| o.0),
+            z_up: args.up_axis == Some(super::UpAxis::Z),
+        },
     };
 
     let files = city_files(input)?;
@@ -254,7 +281,7 @@ pub(super) fn convert(args: &ConvertArgs, reencoder: &Reencoder) -> AnyResult<()
         .par_iter()
         .map(|(path, format)| {
             reader
-                .read(path, *format, None)
+                .read(path, *format, crs)
                 .with_context(|| format!("reading {}", path.display()))
         })
         .collect::<AnyResult<_>>()?;

@@ -323,7 +323,7 @@ impl Reencoder {
 )]
 pub struct ConvertArgs {
     /// Input: a directory with .mlt/.mvt/.pbf tiles, a single tile file, an .mbtiles or .pmtiles archive,
-    /// a WGS84 .geojson file holding a `FeatureCollection` to tile, or a `CityGML` .gml or `CityJSON` .city.json file,
+    /// a WGS84 .geojson file holding a `FeatureCollection` to tile, or a `CityGML` .gml, `CityJSON` .city.json or glTF .glb/.gltf file,
     /// or a directory of them, whose buildings to tile into meshes
     input: PathBuf,
     /// Output: a directory for re-encoded .mlt files, an .mbtiles database or a .pmtiles file
@@ -438,8 +438,51 @@ pub struct ConvertArgs {
     /// Place each building on its lowest ground contact and clip geometry below `z = 0`, for renderers without terrain
     #[clap(long, help_heading = "CityGML and CityJSON input")]
     flat_ground: bool,
+    /// CRS of the input's coordinates, such as `EPSG:25832`, in place of the one each file names (required for glTF)
+    #[clap(
+        long,
+        value_name = "CRS",
+        help_heading = "CityGML, CityJSON and glTF input"
+    )]
+    crs: Option<String>,
+    /// Where a glTF file's origin lies in `--crs`, as `x,y,z`, added to its positions once they are `+Z` up (default: 0,0,0)
+    #[clap(
+        long,
+        value_name = "X,Y,Z",
+        allow_hyphen_values = true,
+        value_parser = parse_origin,
+        help_heading = "glTF input"
+    )]
+    origin: Option<Origin>,
+    /// Up axis of a glTF file's positions (default: y, as glTF defines; z for exports that keep their CRS axes)
+    #[clap(long, value_enum, help_heading = "glTF input")]
+    up_axis: Option<UpAxis>,
     #[command(flatten)]
     v2: V2EncoderArgs,
+}
+
+/// A point `x,y,z` in the units of `--crs`, as `--origin` takes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Origin([f64; 3]);
+
+fn parse_origin(text: &str) -> Result<Origin, String> {
+    let values: Vec<f64> = text
+        .split(',')
+        .map(|v| v.trim().parse::<f64>())
+        .collect::<Result<_, _>>()
+        .map_err(|e| format!("{text:?} is not x,y,z: {e}"))?;
+    match values[..] {
+        [x, y, z] if values.iter().all(|v| v.is_finite()) => Ok(Origin([x, y, z])),
+        [x, y] if x.is_finite() && y.is_finite() => Ok(Origin([x, y, 0.0])),
+        _ => Err(format!("{text:?} is not x,y or x,y,z")),
+    }
+}
+
+/// The up axis of a glTF file's positions.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum UpAxis {
+    Y,
+    Z,
 }
 
 /// Encoder options that only MLT version 2 can express, which the encoder ignores under v1.
@@ -627,12 +670,25 @@ pub fn convert(args: &ConvertArgs) -> AnyResult<()> {
         ("--lod", args.lod.is_some()),
         ("--ground-attribute", args.ground_attribute.is_some()),
         ("--flat-ground", args.flat_ground),
+        ("--crs", args.crs.is_some()),
     ];
     if city_input.is_none()
         && let Some((flag, _)) = city_only.iter().find(|(_, given)| *given)
     {
         bail!(
-            "{flag} tiles a CityGML or CityJSON input, but the input is neither a .gml, .xml or .city.json file nor a directory of them: {}",
+            "{flag} tiles a CityGML, CityJSON or glTF input, but the input is neither a .gml, .xml, .city.json, .glb or .gltf file nor a directory of them: {}",
+            args.input.display()
+        );
+    }
+    let gltf_only = [
+        ("--origin", args.origin.is_some()),
+        ("--up-axis", args.up_axis.is_some()),
+    ];
+    if city_input != Some(city::Format::Gltf)
+        && let Some((flag, _)) = gltf_only.iter().find(|(_, given)| *given)
+    {
+        bail!(
+            "{flag} places a glTF input, but the input is neither a .glb or .gltf file nor a directory of them: {}",
             args.input.display()
         );
     }
@@ -684,7 +740,7 @@ pub fn convert(args: &ConvertArgs) -> AnyResult<()> {
         }
     } else if let Some((flag, _)) = tiling_only.iter().find(|(_, given)| *given) {
         bail!(
-            "{flag} tiles a GeoJSON, CityGML or CityJSON input, but the input is not a .geojson file, a .gml, .xml or .city.json file or a directory of them: {}",
+            "{flag} tiles a GeoJSON, CityGML, CityJSON or glTF input, but the input is not a .geojson file, a .gml, .xml, .city.json, .glb or .gltf file or a directory of them: {}",
             args.input.display()
         );
     }

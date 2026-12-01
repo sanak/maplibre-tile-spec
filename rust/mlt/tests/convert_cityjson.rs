@@ -973,7 +973,7 @@ fn city_model_flags_are_rejected_for_other_inputs() {
         assert_eq!(
             stderr_of(&dir, &out).trim_end(),
             format!(
-                "Error: {flag} tiles a CityGML or CityJSON input, but the input is neither a .gml, .xml or .city.json file nor a directory of them: [TMP]/points.geojson"
+                "Error: {flag} tiles a CityGML, CityJSON or glTF input, but the input is neither a .gml, .xml, .city.json, .glb or .gltf file nor a directory of them: [TMP]/points.geojson"
             )
         );
     }
