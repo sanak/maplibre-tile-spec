@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1">
+		<title>PLATEAU Central Tokyo · MLT v2 Meshes</title>
+		<link rel="preconnect" href="https://fonts.googleapis.com">
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap"
+		>
+		<link rel="stylesheet" href="./src/style.css">
+	</head>
+	<body>
+		<div id="map"></div>
+
+		<section class="panel" aria-label="Demo controls">
+			<div class="intro">
+				<p class="eyebrow">MapLibre Tiles (MLT) v2 · Meshes</p>
+				<h1>PLATEAU Central Tokyo</h1>
+				<p class="lede">
+					3D buildings of Chiyoda, Chuo and Minato, drawn by MapLibre GL JS from
+					MLT tiles.
+				</p>
+			</div>
+
+			<div class="layers">
+				<p class="label">Layers</p>
+				<label class="row">
+					<input id="buildings" type="checkbox" checked>
+					<span class="grow">Buildings</span>
+					<span id="building-count" class="mono">…</span>
+				</label>
+				<label class="row">
+					<input id="terrain" type="checkbox" checked>
+					<span class="grow">Terrain</span>
+					<span class="note">Mapterhorn</span>
+				</label>
+				<label class="row">
+					<input id="lod-tint" type="checkbox">
+					<span class="grow">Tint by level of detail</span>
+				</label>
+				<div id="lod-legend" class="legend" hidden>
+					<span><i style="background: #f2a679"></i>z16 highest LOD</span>
+					<span><i style="background: #8cc792"></i>z15 LOD2</span>
+					<span><i style="background: #7fa7e0"></i>z14 blocks</span>
+					<span><i style="background: #c39be0"></i>z11–13 merged</span>
+				</div>
+			</div>
+
+			<div class="local">
+				<button id="open-file" type="button">
+					<svg
+						aria-hidden="true"
+						width="16"
+						height="16"
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					>
+						<path d="M4 20h16"></path>
+						<path d="M12 4v11"></path>
+						<path d="M7 10l5 5 5-5"></path>
+					</svg>
+					Open a local .pmtiles file
+				</button>
+				<input id="file" type="file" accept=".pmtiles" hidden>
+				<p id="file-note" class="note">
+					The file is read in your browser and never uploaded.
+				</p>
+			</div>
+		</section>
+
+		<div id="stats" class="stats mono">Loading…</div>
+
+		<script type="module" src="./src/main.ts"></script>
+	</body>
+</html>
