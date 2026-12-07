@@ -1,0 +1,91 @@
+# PLATEAU Central Tokyo in MLT v2 Meshes
+
+A demo of the MapLibre Tile (MLT) v2 `Meshes` layer: the 3D buildings of three central
+Tokyo wards (Chiyoda, Chuo and Minato) from Project PLATEAU, tiled by `mlt convert` and
+drawn by MapLibre GL JS with three.js on a light basemap.
+
+- Live: <https://sanak.github.io/maplibre-tile-spec/>
+- Tiles: the `plateau-tokyo-3-wards` release of this fork (`.pmtiles`, `manifest.json`, `SHA256SUMS`)
+
+This lives on the `plateau-demo` branch of a personal fork and is not part of upstream.
+
+## Data and attribution
+
+Building data:
+
+> 「3D都市モデル(Project PLATEAU)千代田区・中央区・港区(2025年度)」(国土交通省)を加工して作成
+> (加工内容: mlt convert による MLT v2 メッシュタイル化と簡略化)
+
+The source is the PLATEAU 2025 CityGML (standard product specification v5, CityGML 2.0,
+EPSG:6697), used under the [PLATEAU Site Policy, "3. 著作権について"](https://www.mlit.go.jp/plateau/site-policy/),
+which allows use including commercial use, with attribution and a note of the changes made.
+Only `udx/bldg/*.gml` is used, at up to LOD2.0. Textures, bridges, vegetation, city furniture
+and LOD4 interiors are left out.
+
+The viewer also shows:
+
+- Basemap: [OpenFreeMap](https://openfreemap.org) Positron, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL)
+- Terrain: [© Mapterhorn](https://mapterhorn.com/attribution)
+
+## Reproduce the tiles
+
+Needs: Rust (stable), Python 3, `curl`, `unzip`, `shasum`, and [go-pmtiles](https://github.com/protomaps/go-pmtiles)
+(`pmtiles` on `PATH`). The zips take about 6 GB and the work directory a few GB more.
+
+```bash
+export PLATEAU_WORK=$HOME/plateau-work   # outside the repository; the default
+demo/plateau/convert.sh all
+```
+
+`all` runs these stages, each of which can also run alone:
+
+| Stage | What it does |
+|---|---|
+| `fetch` | Downloads each zip in `sources.tsv` to `$PLATEAU_WORK/zips` unless present, and checks its SHA256. An empty SHA256 column is filled in on the first download. |
+| `extract` | Unzips `udx/bldg/*.gml` only, prefixing each file with its ward code. |
+| `dedup` | Ward files share the third-level mesh cells on ward borders, so a building can appear twice. Keeps the first `core:cityObjectMember` of each `gml:id` in ward order and drops the rest. |
+| `tile` | Builds `mlt` from this checkout's `rust/` and runs `mlt convert <gml> <tiles> --mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify`. |
+| `pack` | `mlt convert` cannot write a tile directory into a `.pmtiles` yet, so the tiles go into an MBTiles (`tools/dir2mbtiles.py`, bytes unchanged) and `pmtiles convert` turns that into `plateau-tokyo-3-wards.pmtiles`. |
+| `manifest` | Writes `manifest.json` (converter commit, sources and their SHA256, counts, PMTiles SHA256) and `SHA256SUMS` to `$PLATEAU_WORK/out`. |
+
+`PLATEAU_WARDS=13101` limits every stage to Chiyoda, which is quick and a good first run.
+
+`--flat-ground` is not used: heights stay relative to the ground at the centre of each
+building, so the viewer can stand each building on the terrain when terrain is on, and
+clip what lies below `z = 0` when it is off.
+
+MLT v2 still changes in breaking ways, so the tiles must be decoded by `@maplibre/mlt-wasm`
+built from the same commit that converted them. `manifest.json` records that commit, and
+the Pages workflow fails if `rust/` changed since.
+
+Tests: `bash demo/plateau/tests/convert_test.sh` and
+`python3 -I -m unittest discover -s demo/plateau/tests`.
+
+## Run the viewer locally
+
+```bash
+(cd rust/mlt-wasm && npm ci && npm run build)   # needs nightly with rust-src, and wasm-pack
+cd demo/plateau/viewer
+npm ci
+ln -s "$PLATEAU_WORK/out/plateau-tokyo-3-wards.pmtiles" "$PLATEAU_WORK/out/manifest.json" public/
+npm run dev
+```
+
+`npm test` runs the unit tests, `npm run lint` checks the code style.
+"Open a local .pmtiles file" in the panel reads any MLT `Meshes` PMTiles in the browser.
+
+## Publish
+
+1. Convert, then upload `plateau-tokyo-3-wards.pmtiles`, `manifest.json` and `SHA256SUMS`
+   to the `plateau-tokyo-3-wards` release.
+2. `.github/workflows/plateau-demo-pages.yml` builds mlt-wasm and the viewer, downloads the
+   release files, checks their SHA256 and the converter commit, and deploys to Pages.
+   GitHub release assets do not allow cross-origin reads, so the archive is served from the
+   Pages site itself and read with Range Requests.
+
+Viewer or README changes need no new conversion. When a rebase changes `rust/`, convert
+again and replace the release files.
+
+## License
+
+The code is licensed under MIT OR Apache-2.0, as upstream. The data keeps the terms above.
