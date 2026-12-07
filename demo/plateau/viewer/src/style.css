@@ -1,0 +1,159 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  font-family: "Noto Sans JP", system-ui, sans-serif;
+  color: #1f2328;
+}
+#map {
+  position: absolute;
+  inset: 0;
+  background: #efe9dc;
+}
+a {
+  color: #1f6f79;
+}
+a:hover {
+  color: #174f57;
+}
+.mono {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
+.panel {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  width: min(340px, calc(100% - 96px));
+  box-sizing: border-box;
+  padding: 18px 18px 16px;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: 12px;
+  box-shadow:
+    0 2px 4px rgba(31, 35, 40, 0.08),
+    0 8px 24px rgba(31, 35, 40, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.panel p {
+  margin: 0;
+}
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.eyebrow {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: #5b616b;
+}
+h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: 700;
+}
+.lede {
+  font-size: 13px;
+  line-height: 1.6;
+  color: #444b55;
+}
+.layers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #5b616b;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.row input {
+  width: 18px;
+  height: 18px;
+  accent-color: #1f6f79;
+  margin: 0;
+}
+.grow {
+  flex: 1;
+}
+.row .mono,
+.note {
+  font-size: 12px;
+  color: #5b616b;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: #444b55;
+  padding-left: 28px;
+}
+.legend[hidden] {
+  display: none;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.local {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid #e4e1db;
+}
+.local button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: #1f2328;
+  background: #fff;
+  border: 1px solid #cfcac2;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.local .note {
+  line-height: 1.5;
+}
+.note.error {
+  color: #a3261b;
+}
+.stats {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  padding: 6px 10px;
+  background: rgba(255, 255, 255, 0.9);
+  border-radius: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #3b4048;
+}
+.maplibregl-ctrl-attrib {
+  max-width: min(620px, calc(100% - 32px));
+  font-size: 12px;
+}
