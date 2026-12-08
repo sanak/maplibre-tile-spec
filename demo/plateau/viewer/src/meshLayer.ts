@@ -13,10 +13,20 @@ import {
   Matrix4,
   Mesh,
   MeshLambertMaterial,
+  PCFSoftShadowMap,
+  PlaneGeometry,
   Scene,
+  ShadowMaterial,
   WebGLRenderer,
 } from "three";
 import type { TileArchive } from "./archive";
+import {
+  LIGHTINGS,
+  type Lighting,
+  type LightingName,
+  shadowCamera,
+  sunDirection,
+} from "./lighting";
 import { buildTileMeshes, type TileKey, type TileMeshes } from "./meshTile";
 import { TileCache } from "./tileCache";
 import { drawable, selectTiles, tileKeyString } from "./tileSelection";
@@ -37,6 +47,9 @@ const LOD_COLORS: Record<number, number> = {
   14: 0x7fa7e0,
 };
 const LOW_ZOOM_COLOR = 0xc39be0;
+const SHADOW_MAP_SIZE = 4096;
+/** Shadow normal bias in shadow map texels, which grow as the shadow box widens with zoom. */
+const NORMAL_BIAS_TEXELS = 1.5;
 
 interface DrawnTile {
   tile: TileMeshes;
@@ -56,6 +69,7 @@ export class PlateauMeshLayer implements CustomLayerInterface {
 
   private map?: MaplibreMap;
   private renderer?: WebGLRenderer;
+  private gl?: WebGLRenderingContext | WebGL2RenderingContext;
   private readonly scene = new Scene();
   private readonly camera = new Camera();
   private readonly group = new Group();
@@ -63,6 +77,13 @@ export class PlateauMeshLayer implements CustomLayerInterface {
   private readonly white: MeshLambertMaterial;
   private readonly tints = new Map<number, MeshLambertMaterial>();
   private cache!: TileCache<TileMeshes>;
+  private readonly ambient = new AmbientLight();
+  private readonly sun = new DirectionalLight();
+  private readonly ground = new Mesh(
+    new PlaneGeometry(1, 1),
+    new ShadowMaterial({ transparent: true, depthWrite: false }),
+  );
+  private lighting: Lighting = LIGHTINGS.day;
   private lodTint = false;
   private decodeMs = 0;
   private decoded = 0;
@@ -77,22 +98,29 @@ export class PlateauMeshLayer implements CustomLayerInterface {
       this.tints.set(z, this.material(LOD_COLORS[z] ?? LOW_ZOOM_COLOR));
     }
     this.scene.add(this.group);
-    this.scene.add(new AmbientLight(0xffffff, 1.1));
-    const sun = new DirectionalLight(0xffffff, 2.2);
-    // From the south-east and above, in east, north, up.
-    sun.position.set(0.5, -0.6, 1);
-    this.scene.add(sun);
+    this.scene.add(this.ambient);
+    // The sun shines from its position towards its target, the map centre at the origin.
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    this.scene.add(this.sun, this.sun.target);
+    // Takes the buildings' shadows onto the map; the rest of it stays see-through.
+    this.ground.receiveShadow = true;
+    this.scene.add(this.ground);
+    this.setLighting("day");
     this.resetCache();
   }
 
   onAdd(map: MaplibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext) {
     this.map = map;
+    this.gl = gl;
     this.renderer = new WebGLRenderer({
       canvas: map.getCanvas(),
       context: gl,
       antialias: true,
     });
     this.renderer.autoClear = false;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFSoftShadowMap;
   }
 
   onRemove() {
@@ -109,6 +137,17 @@ export class PlateauMeshLayer implements CustomLayerInterface {
 
   setVisible(on: boolean): void {
     this.group.visible = on;
+    this.map?.triggerRepaint();
+  }
+
+  setLighting(name: LightingName): void {
+    const l = LIGHTINGS[name];
+    this.lighting = l;
+    this.ambient.color.setHex(l.ambientColor);
+    this.ambient.intensity = l.ambientIntensity;
+    this.sun.color.setHex(l.sunColor);
+    this.sun.intensity = l.sunIntensity;
+    (this.ground.material as ShadowMaterial).opacity = l.shadowOpacity;
     this.map?.triggerRepaint();
   }
 
@@ -175,9 +214,37 @@ export class PlateauMeshLayer implements CustomLayerInterface {
     this.camera.projectionMatrixInverse
       .copy(this.camera.projectionMatrix)
       .invert();
+    this.placeShadow(map.getZoom());
     renderer.resetState();
+    // The shadow pass draws into its own viewport; the main pass must cover the whole canvas.
+    if (this.gl)
+      renderer.setViewport(
+        0,
+        0,
+        this.gl.drawingBufferWidth,
+        this.gl.drawingBufferHeight,
+      );
     renderer.render(this.scene, this.camera);
     this.reportStats(visible);
+  }
+
+  /** Fits the sun's shadow box to the view around the map centre. */
+  private placeShadow(zoom: number): void {
+    const { halfWidth, distance, near, far } = shadowCamera(zoom);
+    const [x, y, z] = sunDirection(this.lighting);
+    this.sun.position.set(x * distance, y * distance, z * distance);
+    this.sun.target.position.set(0, 0, 0);
+    const cam = this.sun.shadow.camera;
+    cam.left = -halfWidth;
+    cam.right = halfWidth;
+    cam.top = halfWidth;
+    cam.bottom = -halfWidth;
+    cam.near = near;
+    cam.far = far;
+    cam.updateProjectionMatrix();
+    this.sun.shadow.normalBias =
+      (NORMAL_BIAS_TEXELS * 2 * halfWidth) / SHADOW_MAP_SIZE;
+    this.ground.scale.set(2 * halfWidth, 2 * halfWidth, 1);
   }
 
   private dataBounds(): [number, number, number, number] {
@@ -225,6 +292,8 @@ export class PlateauMeshLayer implements CustomLayerInterface {
     const mesh = new Mesh(geometry, this.materialFor(tile.key));
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     this.group.add(mesh);
     const d = { tile, mesh };
     this.drawn.set(id, d);

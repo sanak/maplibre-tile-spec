@@ -2,6 +2,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { openArchive, type TileArchive } from "./archive";
 import { PLATEAU_ATTRIBUTION, POSITRON_STYLE } from "./attribution";
+import { LIGHTINGS, type LightingName } from "./lighting";
 import { type MeshLayerStats, PlateauMeshLayer } from "./meshLayer";
 
 const PMTILES_URL = "./plateau-tokyo-3-wards.pmtiles";
@@ -12,6 +13,7 @@ function element<T extends HTMLElement>(id: string): T {
 }
 
 const buildings = element<HTMLInputElement>("buildings");
+const sunset = element<HTMLInputElement>("sunset");
 const lodTint = element<HTMLInputElement>("lod-tint");
 const legend = element<HTMLDivElement>("lod-legend");
 const buildingCount = element<HTMLSpanElement>("building-count");
@@ -38,6 +40,13 @@ async function loadManifestCount(): Promise<void> {
   } catch {
     buildingCount.textContent = "—";
   }
+}
+
+/** The sky is part of the style, so it is set again after every style load. */
+function applyLighting(map: maplibregl.Map, layer: PlateauMeshLayer): void {
+  const name: LightingName = sunset.checked ? "sunset" : "day";
+  layer.setLighting(name);
+  map.setSky(LIGHTINGS[name].sky);
 }
 
 async function main(): Promise<void> {
@@ -84,6 +93,7 @@ async function main(): Promise<void> {
 
   const onStyle = () => {
     if (!map.getLayer(layer.id)) map.addLayer(layer);
+    applyLighting(map, layer);
   };
   map.on("style.load", onStyle);
   void firstStyle.then(onStyle);
@@ -91,6 +101,7 @@ async function main(): Promise<void> {
   buildings.addEventListener("change", () =>
     layer.setVisible(buildings.checked),
   );
+  sunset.addEventListener("change", () => applyLighting(map, layer));
   lodTint.addEventListener("change", () => {
     legend.hidden = !lodTint.checked;
     layer.setLodTint(lodTint.checked);
