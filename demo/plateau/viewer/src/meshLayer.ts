@@ -17,13 +17,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { TileArchive } from "./archive";
-import { MAPTERHORN_MAX_ZOOM } from "./attribution";
-import {
-  buildTileMeshes,
-  fillGroundOffsets,
-  type TileKey,
-  type TileMeshes,
-} from "./meshTile";
+import { buildTileMeshes, type TileKey, type TileMeshes } from "./meshTile";
 import { TileCache } from "./tileCache";
 import { drawable, selectTiles, tileKeyString } from "./tileSelection";
 
@@ -43,13 +37,10 @@ const LOD_COLORS: Record<number, number> = {
   14: 0x7fa7e0,
 };
 const LOW_ZOOM_COLOR = 0xc39be0;
-const TERRAIN_SOURCE = "mapterhorn";
 
 interface DrawnTile {
   tile: TileMeshes;
   mesh: Mesh;
-  ground: BufferAttribute;
-  featureIds: Uint32Array;
 }
 
 function mercatorOfTile(k: TileKey): [number, number] {
@@ -69,19 +60,13 @@ export class PlateauMeshLayer implements CustomLayerInterface {
   private readonly camera = new Camera();
   private readonly group = new Group();
   private readonly drawn = new Map<string, DrawnTile>();
-  private readonly uniforms = {
-    uTerrain: { value: 0 },
-    uClipBelow: { value: 1 },
-  };
   private readonly white: MeshLambertMaterial;
   private readonly tints = new Map<number, MeshLambertMaterial>();
   private cache!: TileCache<TileMeshes>;
-  private terrain = false;
   private lodTint = false;
   private decodeMs = 0;
   private decoded = 0;
   private lastStats = 0;
-  private groundTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private archive: TileArchive,
@@ -108,11 +93,9 @@ export class PlateauMeshLayer implements CustomLayerInterface {
       antialias: true,
     });
     this.renderer.autoClear = false;
-    map.on("data", this.onMapData);
   }
 
   onRemove() {
-    this.map?.off("data", this.onMapData);
     this.clearDrawn();
     this.renderer?.dispose();
   }
@@ -126,14 +109,6 @@ export class PlateauMeshLayer implements CustomLayerInterface {
 
   setVisible(on: boolean): void {
     this.group.visible = on;
-    this.map?.triggerRepaint();
-  }
-
-  setTerrain(on: boolean): void {
-    this.terrain = on;
-    this.uniforms.uTerrain.value = on ? 1 : 0;
-    this.uniforms.uClipBelow.value = on ? 0 : 1;
-    if (on) this.scheduleGroundUpdate();
     this.map?.triggerRepaint();
   }
 
@@ -229,31 +204,7 @@ export class PlateauMeshLayer implements CustomLayerInterface {
   }
 
   private material(color: number): MeshLambertMaterial {
-    const m = new MeshLambertMaterial({ color });
-    const uniforms = this.uniforms;
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms.uTerrain = uniforms.uTerrain;
-      shader.uniforms.uClipBelow = uniforms.uClipBelow;
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          "#include <common>",
-          "#include <common>\nattribute float groundOffset;\nuniform float uTerrain;\nvarying float vLocalUp;",
-        )
-        .replace(
-          "#include <begin_vertex>",
-          "#include <begin_vertex>\nvLocalUp = position.z;\ntransformed.z += groundOffset * uTerrain;",
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          "#include <common>",
-          "#include <common>\nuniform float uClipBelow;\nvarying float vLocalUp;",
-        )
-        .replace(
-          "void main() {",
-          "void main() {\n\tif (uClipBelow > 0.5 && vLocalUp < 0.0) discard;",
-        );
-    };
-    return m;
+    return new MeshLambertMaterial({ color });
   }
 
   private materialFor(k: TileKey): MeshLambertMaterial {
@@ -262,28 +213,21 @@ export class PlateauMeshLayer implements CustomLayerInterface {
   }
 
   private addTile(id: string, tile: TileMeshes): DrawnTile {
-    const { positions, indices, featureOfVertex } = tile.mesh;
+    const { positions, indices } = tile.mesh;
     const indexed = new BufferGeometry();
     indexed.setAttribute("position", new BufferAttribute(positions, 3));
-    indexed.setAttribute("featureId", new BufferAttribute(featureOfVertex, 1));
     indexed.setIndex(new BufferAttribute(indices, 1));
     // Flat shading: every triangle gets its own vertices and normal.
     const geometry = indexed.toNonIndexed();
     indexed.dispose();
     geometry.computeVertexNormals();
-    const count = geometry.getAttribute("position").count;
-    const ground = new BufferAttribute(new Float32Array(count), 1);
-    geometry.setAttribute("groundOffset", ground);
-    const featureIds = geometry.getAttribute("featureId").array as Uint32Array;
-    geometry.deleteAttribute("featureId");
 
     const mesh = new Mesh(geometry, this.materialFor(tile.key));
     mesh.matrixAutoUpdate = false;
     mesh.frustumCulled = false;
     this.group.add(mesh);
-    const d = { tile, mesh, ground, featureIds };
+    const d = { tile, mesh };
     this.drawn.set(id, d);
-    if (this.terrain) this.updateGround(d);
     return d;
   }
 
@@ -322,47 +266,6 @@ export class PlateauMeshLayer implements CustomLayerInterface {
       )
       .multiply(new Matrix4().makeScale(r, r, r));
     d.mesh.matrixWorld.copy(d.mesh.matrix);
-  }
-
-  private readonly onMapData = (e: {
-    dataType?: string;
-    sourceId?: string;
-  }) => {
-    if (
-      this.terrain &&
-      e.dataType === "source" &&
-      e.sourceId === TERRAIN_SOURCE
-    ) {
-      this.scheduleGroundUpdate();
-    }
-  };
-
-  private scheduleGroundUpdate(): void {
-    if (this.groundTimer) return;
-    this.groundTimer = setTimeout(() => {
-      this.groundTimer = undefined;
-      for (const d of this.drawn.values()) this.updateGround(d);
-      this.map?.triggerRepaint();
-    }, 200);
-  }
-
-  private updateGround(d: DrawnTile): void {
-    const terrain = this.map?.terrain;
-    if (!terrain) return;
-    const centers = d.tile.featureCenters;
-    const elevations = new Array<number | null>(centers.length / 2);
-    // map.queryTerrainElevation would work out the covering DEM tiles again for each building.
-    const at = new maplibregl.LngLat(0, 0);
-    for (let f = 0; f < elevations.length; f++) {
-      at.lng = centers[2 * f];
-      at.lat = centers[2 * f + 1];
-      elevations[f] = terrain.getElevationForLngLatZoom(
-        at,
-        MAPTERHORN_MAX_ZOOM,
-      );
-    }
-    fillGroundOffsets(d.featureIds, elevations, d.ground.array as Float32Array);
-    d.ground.needsUpdate = true;
   }
 
   private reportStats(visible: Set<string>): void {
