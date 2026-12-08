@@ -44,15 +44,15 @@ demo/plateau/convert.sh all
 | `fetch` | Downloads each zip in `sources.tsv` to `$PLATEAU_WORK/zips` unless present, and checks its SHA256. An empty SHA256 column is filled in on the first download. |
 | `extract` | Unzips `udx/bldg/*.gml` only, prefixing each file with its ward code. |
 | `dedup` | Ward files share the third-level mesh cells on ward borders, so a building can appear twice. Keeps the first `core:cityObjectMember` of each `gml:id` in ward order and drops the rest. |
-| `tile` | Builds `mlt` from this checkout's `rust/` and runs `mlt convert <gml> <tiles> --mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify`. |
+| `tile` | Builds `mlt` from this checkout's `rust/` and runs `mlt convert <gml> <tiles> --mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify --flat-ground`. |
 | `pack` | `mlt convert` cannot write a tile directory into a `.pmtiles` yet, so the tiles go into an MBTiles (`tools/dir2mbtiles.py`, bytes unchanged) and `pmtiles convert` turns that into `plateau-tokyo-3-wards.pmtiles`. |
 | `manifest` | Writes `manifest.json` (converter commit, sources and their SHA256, counts, PMTiles SHA256) and `SHA256SUMS` to `$PLATEAU_WORK/out`. |
 
 `PLATEAU_WARDS=13101` limits every stage to Chiyoda, which is quick and a good first run.
 
-`--flat-ground` is not used: heights stay relative to the ground at the centre of each
-building, so the viewer can stand each building on the terrain when terrain is on, and
-clip what lies below `z = 0` when it is off.
+`--flat-ground` places each building on its lowest ground contact and clips what lies
+below `z = 0`, because the viewer draws on a flat map and casts shadows onto the `z = 0`
+plane. Standing buildings on terrain would need a conversion without it.
 
 MLT v2 still changes in breaking ways, so the tiles must be decoded by `@maplibre/mlt-wasm`
 built from the same commit that converted them. `manifest.json` records that commit, and

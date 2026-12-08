@@ -16,7 +16,7 @@ sources=${PLATEAU_SOURCES:-$here/sources.tsv}
 repo=$(cd "$here/../.." && pwd)
 mlt="$repo/rust/target/release/mlt"
 name=plateau-tokyo-3-wards
-convert_args=(--mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify)
+convert_args=(--mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify --flat-ground)
 attribution='「3D都市モデル(Project PLATEAU)千代田区・中央区・港区(2025年度)」(国土交通省)を加工して作成(加工内容: mlt convert による MLT v2 メッシュタイル化と簡略化)'
 
 usage() {
