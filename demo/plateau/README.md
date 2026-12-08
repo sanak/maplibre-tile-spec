@@ -4,6 +4,11 @@ A demo of the MapLibre Tile (MLT) v2 `Meshes` layer: the 3D buildings of three c
 Tokyo wards (Chiyoda, Chuo and Minato) from Project PLATEAU, tiled by `mlt convert` and
 drawn by MapLibre GL JS with three.js on a light basemap.
 
+The buildings are lit by a sun that casts shadows onto the map and onto each other, in
+daylight by default or in evening light with the Sunset switch. The map is flat: no terrain.
+Shadows are worked out for the area around the map centre, so with a steep tilt the far
+buildings cast none.
+
 - Live: <https://sanak.github.io/maplibre-tile-spec/>
 - Tiles: the `plateau-tokyo-3-wards` release of this fork (`.pmtiles`, `manifest.json`, `SHA256SUMS`)
 
