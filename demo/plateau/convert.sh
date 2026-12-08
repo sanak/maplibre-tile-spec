@@ -150,6 +150,7 @@ case "${1:-}" in
   tile) tile ;;
   pack) pack ;;
   manifest) manifest ;;
-  all) fetch && extract && dedup && tile && pack && manifest ;;
+  # Not chained with &&: bash ignores set -e inside a function called from an && list.
+  all) fetch; extract; dedup; tile; pack; manifest ;;
   *) usage ;;
 esac

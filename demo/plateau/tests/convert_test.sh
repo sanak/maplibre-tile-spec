@@ -31,7 +31,9 @@ run fetch >/dev/null || fail "fetch with the right SHA256 failed"
 
 # fetch with a wrong sum
 rm -rf "$tmp/work"
-write_sources "${sum%?}0"
+# Change the last digit, whatever it is: the zip (and so its sum) changes with file times.
+last=${sum: -1}
+write_sources "${sum%?}$([ "$last" = 0 ] && echo 1 || echo 0)"
 if out=$(run fetch 2>&1); then fail "fetch with a wrong SHA256 succeeded"; fi
 grep -q 'SHA256 mismatch' <<<"$out" || fail "no 'SHA256 mismatch' in: $out"
 
@@ -45,5 +47,20 @@ grep -q "$sum" "$tmp/sources.tsv" || fail "fetch did not write the SHA256 back"
 run extract >/dev/null || fail "extract failed"
 got=$(ls "$tmp/work/gml-raw")
 [ "$got" = "99999_53394611_bldg_6697_op.gml" ] || fail "extract gave: $got"
+
+# all stops at the first failing command inside a stage: a corrupt zip fails unzip in
+# extract, so dedup (python3) and tile (cargo) must not run
+rm -rf "$tmp/work"
+echo 'not a zip' >"$zip_path"
+write_sources "$(shasum -a 256 "$zip_path" | cut -d' ' -f1)"
+mkdir -p "$tmp/bin"
+for tool in python3 cargo; do
+  printf '#!/bin/sh\ntouch "%s/ran-%s"\nexit 1\n' "$tmp" "$tool" >"$tmp/bin/$tool"
+  chmod +x "$tmp/bin/$tool"
+done
+if PATH="$tmp/bin:$PATH" run all >/dev/null 2>&1; then fail "all succeeded with a corrupt zip"; fi
+for tool in python3 cargo; do
+  [ ! -e "$tmp/ran-$tool" ] || fail "all ran $tool after extract failed"
+done
 
 echo PASS
