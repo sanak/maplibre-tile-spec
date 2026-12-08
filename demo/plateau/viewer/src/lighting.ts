@@ -74,13 +74,21 @@ export interface ShadowCamera {
   far: number;
 }
 
+/** The tallest building whose shadow the box must hold, in metres. */
+const TALLEST = 400;
+
 /**
- * Narrower when closer, so a shadow map texel stays small on screen. The light sits
- * `distance` from the centre, far enough that a box corner and a 400 m tower on it stay
- * between near and far whatever the sun's elevation.
+ * Narrower when closer, so a shadow map texel stays small on screen. A building whose shadow
+ * lands in the box can stand up to `TALLEST / sin(elevation)` towards the sun from it, so the
+ * light sits that much further out, plus the box corner; far reaches the opposite corner.
  */
-export function shadowCamera(zoom: number): ShadowCamera {
+export function shadowCamera(
+  zoom: number,
+  sunElevationDeg: number,
+): ShadowCamera {
   const halfWidth = Math.min(6000, Math.max(150, 1200 * 2 ** (15 - zoom)));
-  const distance = 1.5 * halfWidth + 500;
-  return { halfWidth, distance, near: 1, far: 2 * distance };
+  const corner = Math.SQRT2 * halfWidth;
+  const distance =
+    corner + TALLEST / Math.sin(Math.max(5, sunElevationDeg) * DEG) + 100;
+  return { halfWidth, distance, near: 1, far: distance + corner + 100 };
 }
