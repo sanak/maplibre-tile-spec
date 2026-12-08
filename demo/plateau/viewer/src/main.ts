@@ -4,6 +4,7 @@ import { openArchive, type TileArchive } from "./archive";
 import { PLATEAU_ATTRIBUTION, POSITRON_STYLE } from "./attribution";
 import { LIGHTINGS, type LightingName } from "./lighting";
 import { type MeshLayerStats, PlateauMeshLayer } from "./meshLayer";
+import { archiveHasMeshes } from "./meshTile";
 
 const PMTILES_URL = "./plateau-tokyo-3-wards.pmtiles";
 const MANIFEST_URL = "./manifest.json";
@@ -116,6 +117,8 @@ async function main(): Promise<void> {
     fileNote.classList.remove("error");
     try {
       const local = await openArchive(file);
+      // A valid PMTiles of other tiles opens fine, so look for meshes before switching.
+      if (!(await archiveHasMeshes(local))) throw new Error("no Meshes tiles");
       layer.setArchive(local);
       buildingCount.textContent = "—";
       fileNote.textContent = `${file.name} · read in your browser, never uploaded.`;

@@ -1,4 +1,5 @@
 import { decodeTileColumns, toElevation } from "@maplibre/mlt-wasm";
+import type { TileArchive } from "./archive";
 
 export interface TileKey {
   z: number;
@@ -81,4 +82,34 @@ export function buildTileMeshes(data: Uint8Array, key: TileKey): TileMeshes {
     },
     metresPerUnit,
   };
+}
+
+function tileAt(lng: number, lat: number, z: number): TileKey {
+  const n = 2 ** z;
+  const r = (lat * Math.PI) / 180;
+  const clamp = (v: number) => Math.min(n - 1, Math.max(0, Math.floor(v)));
+  return {
+    z,
+    x: clamp(((lng + 180) / 360) * n),
+    y: clamp(((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n),
+  };
+}
+
+/**
+ * Whether the tiles at the centre of the archive, at its lowest and highest zoom, hold any
+ * mesh triangles: a check before showing a file that may be a PMTiles of something else.
+ */
+export async function archiveHasMeshes(archive: TileArchive): Promise<boolean> {
+  const [w, s, e, n] = archive.bounds;
+  for (const z of new Set([archive.minZoom, archive.maxZoom])) {
+    const key = tileAt((w + e) / 2, (s + n) / 2, z);
+    try {
+      const data = await archive.getTile(key);
+      if (data && buildTileMeshes(data, key).mesh.triangleCount > 0)
+        return true;
+    } catch {
+      // Not an MLT tile: keep looking, then report none.
+    }
+  }
+  return false;
 }
