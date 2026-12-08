@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { decodeTileColumns } from "@maplibre/mlt-wasm";
 import { describe, expect, it } from "vitest";
-import { buildTileMeshes } from "./meshTile";
+import { archiveHasMeshes, buildTileMeshes } from "./meshTile";
 
 const FIXTURE = new URL(
   "../../../../test/fixtures/meshes/tiles/16/34588/21180.mlt",
@@ -59,5 +59,41 @@ describe("buildTileMeshes", () => {
     });
     expect(empty.mesh.triangleCount).toBe(0);
     expect(empty.mesh.positions.length).toBe(0);
+  });
+});
+
+describe("archiveHasMeshes", () => {
+  const fixture = new Uint8Array(readFileSync(FIXTURE));
+  const lng = (x: number) => (x / 2 ** KEY.z) * 360 - 180;
+  const lat = (y: number) =>
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** KEY.z))) * 180) /
+    Math.PI;
+  // An archive covering exactly the fixture tile, serving `bytes` for every tile.
+  const archive = (bytes: Uint8Array | undefined) => ({
+    getTile: async () => bytes,
+    bounds: [lng(KEY.x), lat(KEY.y + 1), lng(KEY.x + 1), lat(KEY.y)] as [
+      number,
+      number,
+      number,
+      number,
+    ],
+    minZoom: KEY.z,
+    maxZoom: KEY.z,
+  });
+
+  it("finds the meshes of a Meshes tile", async () => {
+    expect(await archiveHasMeshes(archive(fixture))).toBe(true);
+  });
+
+  it("finds none in an MLT tile without a Meshes layer", async () => {
+    const v1 = new Uint8Array(readFileSync(V1_TILE));
+    expect(await archiveHasMeshes(archive(v1))).toBe(false);
+  });
+
+  it("finds none when the tiles are missing or not MLT", async () => {
+    expect(await archiveHasMeshes(archive(undefined))).toBe(false);
+    expect(
+      await archiveHasMeshes(archive(new Uint8Array([0x1f, 0x8b, 1, 2, 3]))),
+    ).toBe(false);
   });
 });
