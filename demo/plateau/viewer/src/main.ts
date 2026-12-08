@@ -1,25 +1,17 @@
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { openArchive, type TileArchive } from "./archive";
-import {
-  MAPTERHORN_ATTRIBUTION,
-  MAPTERHORN_MAX_ZOOM,
-  MAPTERHORN_TILES,
-  PLATEAU_ATTRIBUTION,
-  POSITRON_STYLE,
-} from "./attribution";
+import { PLATEAU_ATTRIBUTION, POSITRON_STYLE } from "./attribution";
 import { type MeshLayerStats, PlateauMeshLayer } from "./meshLayer";
 
 const PMTILES_URL = "./plateau-tokyo-3-wards.pmtiles";
 const MANIFEST_URL = "./manifest.json";
-const TERRAIN_SOURCE = "mapterhorn";
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
 
 const buildings = element<HTMLInputElement>("buildings");
-const terrain = element<HTMLInputElement>("terrain");
 const lodTint = element<HTMLInputElement>("lod-tint");
 const legend = element<HTMLDivElement>("lod-legend");
 const buildingCount = element<HTMLSpanElement>("building-count");
@@ -48,15 +40,6 @@ async function loadManifestCount(): Promise<void> {
   }
 }
 
-function setTerrain(
-  map: maplibregl.Map,
-  layer: PlateauMeshLayer,
-  on: boolean,
-): void {
-  map.setTerrain(on ? { source: TERRAIN_SOURCE } : null);
-  layer.setTerrain(on);
-}
-
 async function main(): Promise<void> {
   const map = new maplibregl.Map({
     container: "map",
@@ -80,6 +63,12 @@ async function main(): Promise<void> {
     "bottom-right",
   );
 
+  // The first style load may come while the archive is opening, before onStyle listens.
+  // map.isStyleLoaded() cannot tell: it also waits for every source's tiles.
+  const firstStyle = new Promise<void>((resolve) =>
+    map.once("style.load", () => resolve()),
+  );
+
   let archive: TileArchive;
   try {
     archive = await openArchive(new URL(PMTILES_URL, location.href).href);
@@ -93,24 +82,14 @@ async function main(): Promise<void> {
   if (import.meta.env.DEV)
     Object.assign(window, { plateauLayer: layer, plateauMap: map });
 
-  map.on("style.load", () => {
-    map.addSource(TERRAIN_SOURCE, {
-      type: "raster-dem",
-      tiles: [MAPTERHORN_TILES],
-      maxzoom: MAPTERHORN_MAX_ZOOM,
-      attribution: MAPTERHORN_ATTRIBUTION,
-      tileSize: 512,
-      encoding: "terrarium",
-    });
-    map.addLayer(layer);
-    setTerrain(map, layer, terrain.checked);
-  });
+  const onStyle = () => {
+    if (!map.getLayer(layer.id)) map.addLayer(layer);
+  };
+  map.on("style.load", onStyle);
+  void firstStyle.then(onStyle);
 
   buildings.addEventListener("change", () =>
     layer.setVisible(buildings.checked),
-  );
-  terrain.addEventListener("change", () =>
-    setTerrain(map, layer, terrain.checked),
   );
   lodTint.addEventListener("change", () => {
     legend.hidden = !lodTint.checked;

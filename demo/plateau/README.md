@@ -25,7 +25,6 @@ and LOD4 interiors are left out.
 The viewer also shows:
 
 - Basemap: [OpenFreeMap](https://openfreemap.org) Positron, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL)
-- Terrain: [© Mapterhorn](https://mapterhorn.com/attribution)
 
 ## Reproduce the tiles
 

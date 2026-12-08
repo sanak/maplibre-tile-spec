@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { decodeTileColumns } from "@maplibre/mlt-wasm";
 import { describe, expect, it } from "vitest";
-import { buildTileMeshes, fillGroundOffsets } from "./meshTile";
+import { buildTileMeshes } from "./meshTile";
 
 const FIXTURE = new URL(
   "../../../../test/fixtures/meshes/tiles/16/34588/21180.mlt",
@@ -51,19 +51,6 @@ describe("buildTileMeshes", () => {
     expect(top).toBeLessThan(400);
   });
 
-  it("gives every vertex a feature with a centre in the tile", () => {
-    const { featureOfVertex } = tile.mesh;
-    const features = tile.featureCenters.length / 2;
-    expect(featureOfVertex.length).toBe(positions.length / 3);
-    expect(Math.max(...featureOfVertex)).toBeLessThan(features);
-    const west = (KEY.x / 2 ** KEY.z) * 360 - 180;
-    const east = ((KEY.x + 1) / 2 ** KEY.z) * 360 - 180;
-    for (let f = 0; f < features; f++) {
-      expect(tile.featureCenters[2 * f]).toBeGreaterThan(west - 0.01);
-      expect(tile.featureCenters[2 * f]).toBeLessThan(east + 0.01);
-    }
-  });
-
   it("returns no meshes for a tile without a Meshes layer", () => {
     const empty = buildTileMeshes(new Uint8Array(readFileSync(V1_TILE)), {
       z: 0,
@@ -72,13 +59,5 @@ describe("buildTileMeshes", () => {
     });
     expect(empty.mesh.triangleCount).toBe(0);
     expect(empty.mesh.positions.length).toBe(0);
-  });
-});
-
-describe("fillGroundOffsets", () => {
-  it("uses 0 until an elevation is known", () => {
-    const out = new Float32Array(3);
-    fillGroundOffsets(new Uint32Array([0, 0, 1]), [null, 12.5], out);
-    expect([...out]).toEqual([0, 0, 12.5]);
   });
 });
