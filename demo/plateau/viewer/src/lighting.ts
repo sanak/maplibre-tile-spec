@@ -11,7 +11,8 @@ export interface Lighting {
   sunElevationDeg: number;
   ambientColor: number;
   ambientIntensity: number;
-  /** How dark a shadow on the map is, from 0 to 1. */
+  /** The colour and darkness (0 to 1) of a shadow on the map. */
+  shadowColor: number;
   shadowOpacity: number;
   sky: SkySpecification;
 }
@@ -19,13 +20,14 @@ export interface Lighting {
 /** Day is the newsletter's right-hand look, sunset its left-hand one. */
 export const LIGHTINGS: Record<LightingName, Lighting> = {
   day: {
-    sunColor: 0xffffff,
-    sunIntensity: 2.2,
+    sunColor: 0xfffaf2,
+    sunIntensity: 3.4,
     sunAzimuthDeg: 140,
     sunElevationDeg: 52,
-    ambientColor: 0xffffff,
-    ambientIntensity: 1.0,
-    shadowOpacity: 0.22,
+    ambientColor: 0xe8e4f4,
+    ambientIntensity: 0.75,
+    shadowColor: 0x2a2440,
+    shadowOpacity: 0.42,
     sky: {
       "sky-color": "#cfe0ef",
       "horizon-color": "#f3efe7",
@@ -33,13 +35,14 @@ export const LIGHTINGS: Record<LightingName, Lighting> = {
     },
   },
   sunset: {
-    sunColor: 0xffa566,
-    sunIntensity: 2.6,
+    sunColor: 0xffd49a,
+    sunIntensity: 2.8,
     sunAzimuthDeg: 250,
     sunElevationDeg: 12,
-    ambientColor: 0xffd9bf,
-    ambientIntensity: 0.75,
-    shadowOpacity: 0.38,
+    ambientColor: 0xffb8a0,
+    ambientIntensity: 1.25,
+    shadowColor: 0x6a3828,
+    shadowOpacity: 0.4,
     sky: {
       "sky-color": "#58507a",
       "horizon-color": "#f0a46a",

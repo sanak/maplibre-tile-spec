@@ -147,7 +147,9 @@ export class PlateauMeshLayer implements CustomLayerInterface {
     this.ambient.intensity = l.ambientIntensity;
     this.sun.color.setHex(l.sunColor);
     this.sun.intensity = l.sunIntensity;
-    (this.ground.material as ShadowMaterial).opacity = l.shadowOpacity;
+    const shadow = this.ground.material as ShadowMaterial;
+    shadow.color.setHex(l.shadowColor);
+    shadow.opacity = l.shadowOpacity;
     this.map?.triggerRepaint();
   }
 
