@@ -29,25 +29,32 @@ describe("LIGHTINGS", () => {
 
 describe("shadowCamera", () => {
   it("halves its width per zoom level", () => {
-    expect(shadowCamera(15).halfWidth).toBe(1200);
-    expect(shadowCamera(16).halfWidth).toBe(600);
-    expect(shadowCamera(14).halfWidth).toBe(2400);
+    expect(shadowCamera(15, 52).halfWidth).toBe(1200);
+    expect(shadowCamera(16, 52).halfWidth).toBe(600);
+    expect(shadowCamera(14, 52).halfWidth).toBe(2400);
   });
 
   it("clamps its width", () => {
-    expect(shadowCamera(20).halfWidth).toBe(150);
-    expect(shadowCamera(8).halfWidth).toBe(6000);
+    expect(shadowCamera(20, 52).halfWidth).toBe(150);
+    expect(shadowCamera(8, 52).halfWidth).toBe(6000);
   });
 
-  it("depth holds a 400 m tower and the box diagonal", () => {
-    for (let zoom = 11; zoom <= 20; zoom += 0.5) {
-      const { halfWidth, distance, near, far } = shadowCamera(zoom);
-      expect(far - near).toBeGreaterThanOrEqual(
-        2 * Math.SQRT2 * halfWidth + 400,
-      );
-      expect(distance - near).toBeGreaterThanOrEqual(
-        Math.SQRT2 * halfWidth + 400,
-      );
+  it("depth holds the shadow casters of a 400 m tower in both lightings", () => {
+    // A caster whose shadow falls in the box sits up to H / sin(el) towards the sun
+    // from where its shadow lands, plus the box corner's own offset.
+    for (const l of Object.values(LIGHTINGS)) {
+      const el = (l.sunElevationDeg * Math.PI) / 180;
+      for (let zoom = 11; zoom <= 20; zoom += 0.5) {
+        const { halfWidth, distance, near, far } = shadowCamera(
+          zoom,
+          l.sunElevationDeg,
+        );
+        const corner = Math.SQRT2 * halfWidth * Math.cos(el);
+        expect(distance - near).toBeGreaterThanOrEqual(
+          corner + 400 / Math.sin(el),
+        );
+        expect(far - distance).toBeGreaterThanOrEqual(corner);
+      }
     }
   });
 });

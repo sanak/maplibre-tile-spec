@@ -232,7 +232,10 @@ export class PlateauMeshLayer implements CustomLayerInterface {
 
   /** Fits the sun's shadow box to the view around the map centre. */
   private placeShadow(zoom: number): void {
-    const { halfWidth, distance, near, far } = shadowCamera(zoom);
+    const { halfWidth, distance, near, far } = shadowCamera(
+      zoom,
+      this.lighting.sunElevationDeg,
+    );
     const [x, y, z] = sunDirection(this.lighting);
     this.sun.position.set(x * distance, y * distance, z * distance);
     this.sun.target.position.set(0, 0, 0);
