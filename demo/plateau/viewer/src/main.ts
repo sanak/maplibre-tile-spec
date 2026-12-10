@@ -1,13 +1,34 @@
-import maplibregl from "maplibre-gl";
-import "maplibre-gl/dist/maplibre-gl.css";
-import { openArchive, type TileArchive } from "./archive";
+import type * as MapLibre from "maplibre-gl";
+import type {
+  LayerSpecification,
+  LightSpecification,
+  SkySpecification,
+} from "maplibre-gl";
+import { FileSource, PMTiles, Protocol } from "pmtiles";
 import { PLATEAU_ATTRIBUTION, POSITRON_STYLE } from "./attribution";
-import { LIGHTINGS, type LightingName } from "./lighting";
-import { type MeshLayerStats, PlateauMeshLayer } from "./meshLayer";
-import { archiveHasMeshes } from "./meshTile";
+import { LIGHTINGS, type Lighting } from "./lighting";
 
 const PMTILES_URL = "./plateau-tokyo-3-wards.pmtiles";
 const MANIFEST_URL = "./manifest.json";
+const SOURCE = "plateau";
+const LAYER = "plateau-buildings";
+/** The layer name `convert.sh` gives the meshes, for archives whose metadata names none. */
+const DEFAULT_SOURCE_LAYER = "plateau";
+
+/**
+ * The preview build of MapLibre GL JS in `public/vendor`, which has the `mesh` layer. It loads its
+ * worker from beside itself, so it is imported where it is served instead of being bundled.
+ */
+function vendorUrl(file: string): string {
+  return new URL(`vendor/${file}`, document.baseURI).href;
+}
+const maplibregl: typeof MapLibre = await import(
+  /* @vite-ignore */ vendorUrl("maplibre-gl.mjs")
+);
+const css = document.createElement("link");
+css.rel = "stylesheet";
+css.href = vendorUrl("maplibre-gl.css");
+document.head.append(css);
 
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
@@ -15,22 +36,10 @@ function element<T extends HTMLElement>(id: string): T {
 
 const buildings = element<HTMLInputElement>("buildings");
 const sunset = element<HTMLInputElement>("sunset");
-const lodTint = element<HTMLInputElement>("lod-tint");
-const legend = element<HTMLDivElement>("lod-legend");
 const buildingCount = element<HTMLSpanElement>("building-count");
 const fileInput = element<HTMLInputElement>("file");
 const fileNote = element<HTMLParagraphElement>("file-note");
 const stats = element<HTMLDivElement>("stats");
-
-function showStats(s: MeshLayerStats): void {
-  if (s.tiles === 0) {
-    stats.textContent = "No mesh tiles in view";
-    return;
-  }
-  const zooms =
-    s.minZoom === s.maxZoom ? `z${s.minZoom}` : `z${s.minZoom}–${s.maxZoom}`;
-  stats.textContent = `${zooms} · ${s.tiles} tiles · ${s.triangles.toLocaleString("en")} triangles · mlt-wasm decode ${s.decodeMsPerTile.toFixed(1)} ms/tile`;
-}
 
 async function loadManifestCount(): Promise<void> {
   try {
@@ -43,96 +52,169 @@ async function loadManifestCount(): Promise<void> {
   }
 }
 
-/** The sky is part of the style, so it is set again after every style load. */
-function applyLighting(map: maplibregl.Map, layer: PlateauMeshLayer): void {
-  const name: LightingName = sunset.checked ? "sunset" : "day";
-  layer.setLighting(name);
-  map.setSky(LIGHTINGS[name].sky);
+/** The archive the buildings come from: its source URL and the layer in its tiles. */
+interface Archive {
+  url: string;
+  sourceLayer: string;
+  /** Whether it is a file the visitor opened. */
+  local: boolean;
 }
 
-async function main(): Promise<void> {
-  const map = new maplibregl.Map({
-    container: "map",
-    style: POSITRON_STYLE,
-    center: [139.7671, 35.6812],
-    zoom: 15,
-    pitch: 60,
-    bearing: -20,
-    maxPitch: 85,
-    attributionControl: false,
-  });
-  map.addControl(
-    new maplibregl.NavigationControl({ visualizePitch: true }),
-    "top-right",
-  );
-  map.addControl(
-    new maplibregl.AttributionControl({
-      compact: false,
-      customAttribution: PLATEAU_ATTRIBUTION,
-    }),
-    "bottom-right",
-  );
+async function sourceLayerOf(pmtiles: PMTiles): Promise<string> {
+  const metadata = (await pmtiles.getMetadata()) as {
+    vector_layers?: { id?: string }[];
+  };
+  return metadata.vector_layers?.[0]?.id ?? DEFAULT_SOURCE_LAYER;
+}
 
-  // The first style load may come while the archive is opening, before onStyle listens.
-  // map.isStyleLoaded() cannot tell: it also waits for every source's tiles.
-  const firstStyle = new Promise<void>((resolve) =>
-    map.once("style.load", () => resolve()),
-  );
+// Without metadata, the archive's own credit stays out of the attribution, which already holds
+// PLATEAU_ATTRIBUTION with its link.
+const protocol = new Protocol({ metadata: false });
+maplibregl.addProtocol("pmtiles", protocol.tile);
 
-  let archive: TileArchive;
-  try {
-    archive = await openArchive(new URL(PMTILES_URL, location.href).href);
-  } catch (error) {
-    stats.textContent = "Could not open the PLATEAU tiles";
-    console.error(error);
+const map = new maplibregl.Map({
+  container: "map",
+  style: POSITRON_STYLE,
+  center: [139.7671, 35.6812],
+  zoom: 15,
+  pitch: 60,
+  bearing: -20,
+  maxPitch: 85,
+  canvasContextAttributes: { antialias: true },
+  attributionControl: false,
+});
+map.addControl(
+  new maplibregl.NavigationControl({ visualizePitch: true }),
+  "top-right",
+);
+map.addControl(
+  new maplibregl.AttributionControl({
+    compact: false,
+    customAttribution: PLATEAU_ATTRIBUTION,
+  }),
+  "bottom-right",
+);
+if (import.meta.env.DEV) Object.assign(window, { plateauMap: map });
+
+let archive: Archive = {
+  url: `pmtiles://${new URL(PMTILES_URL, location.href).href}`,
+  sourceLayer: DEFAULT_SOURCE_LAYER,
+  local: false,
+};
+
+function lighting(): Lighting {
+  return LIGHTINGS[sunset.checked ? "sunset" : "day"];
+}
+
+function meshColor(l: Lighting): unknown {
+  return ["match", ["get", "part"], "roof", l.roofColor, l.wallColor];
+}
+
+/** Adds the buildings under the base map's labels, replacing those of an earlier archive. */
+function addBuildings(): void {
+  if (map.getLayer(LAYER)) map.removeLayer(LAYER);
+  if (map.getSource(SOURCE)) map.removeSource(SOURCE);
+  map.addSource(SOURCE, { type: "vector", url: archive.url, encoding: "mlt" });
+  const firstLabel = map
+    .getStyle()
+    .layers.find((layer) => layer.type === "symbol")?.id;
+  const layer = {
+    id: LAYER,
+    type: "mesh",
+    source: SOURCE,
+    "source-layer": archive.sourceLayer,
+    minzoom: 11,
+    layout: { visibility: buildings.checked ? "visible" : "none" },
+    paint: { "mesh-color": meshColor(lighting()) },
+  };
+  map.addLayer(layer as unknown as LayerSpecification, firstLabel);
+}
+
+/** The light and sky are part of the style, so they are set again after every style load. */
+function applyLighting(): void {
+  const l = lighting();
+  map.setLight(l.light as LightSpecification);
+  map.setSky(l.sky as SkySpecification);
+  if (map.getLayer(LAYER))
+    map.setPaintProperty(LAYER, "mesh-color", meshColor(l));
+}
+
+/** The last tile error of the default archive, which the stats keep showing. */
+let tileError: string | undefined;
+
+function showStats(): void {
+  if (tileError) {
+    stats.textContent = tileError;
     return;
   }
-  void loadManifestCount();
-  const layer = new PlateauMeshLayer(archive, showStats);
-  if (import.meta.env.DEV)
-    Object.assign(window, { plateauLayer: layer, plateauMap: map });
-
-  const onStyle = () => {
-    if (!map.getLayer(layer.id)) map.addLayer(layer);
-    applyLighting(map, layer);
-  };
-  map.on("style.load", onStyle);
-  void firstStyle.then(onStyle);
-
-  buildings.addEventListener("change", () =>
-    layer.setVisible(buildings.checked),
-  );
-  sunset.addEventListener("change", () => applyLighting(map, layer));
-  lodTint.addEventListener("change", () => {
-    legend.hidden = !lodTint.checked;
-    layer.setLodTint(lodTint.checked);
-  });
-
-  element<HTMLButtonElement>("open-file").addEventListener("click", () =>
-    fileInput.click(),
-  );
-  fileInput.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    if (!file) return;
-    fileNote.classList.remove("error");
-    try {
-      const local = await openArchive(file);
-      // A valid PMTiles of other tiles opens fine, so look for meshes before switching.
-      if (!(await archiveHasMeshes(local))) throw new Error("no Meshes tiles");
-      layer.setArchive(local);
-      buildingCount.textContent = "—";
-      fileNote.textContent = `${file.name} · read in your browser, never uploaded.`;
-      const [w, s, e, n] = local.bounds;
-      map.flyTo({
-        center: [(w + e) / 2, (s + n) / 2],
-        zoom: Math.max(15, local.minZoom),
-      });
-    } catch (error) {
-      console.error(error);
-      fileNote.textContent = "This file has no MLT Meshes tiles.";
-      fileNote.classList.add("error");
-    }
-  });
+  const zoom = `z${map.getZoom().toFixed(1)}`;
+  if (!map.getLayer(LAYER) || !buildings.checked) {
+    stats.textContent = zoom;
+    return;
+  }
+  const parts = map.queryRenderedFeatures({ layers: [LAYER] }).length;
+  stats.textContent = `${zoom} · ${parts.toLocaleString("en")} mesh features in view`;
 }
 
-void main();
+map.on("style.load", () => {
+  addBuildings();
+  applyLighting();
+});
+map.on("idle", showStats);
+map.on("error", (event) => {
+  console.error(event.error ?? event);
+  if ((event as { sourceId?: string }).sourceId !== SOURCE) return;
+  const message = `Could not draw these tiles: ${event.error?.message ?? "unknown error"}`;
+  if (!archive.local) {
+    tileError = message;
+    stats.textContent = message;
+    return;
+  }
+  fileNote.textContent = message;
+  fileNote.classList.add("error");
+});
+void loadManifestCount();
+
+buildings.addEventListener("change", () => {
+  map.setLayoutProperty(
+    LAYER,
+    "visibility",
+    buildings.checked ? "visible" : "none",
+  );
+  showStats();
+});
+sunset.addEventListener("change", applyLighting);
+
+element<HTMLButtonElement>("open-file").addEventListener("click", () =>
+  fileInput.click(),
+);
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  fileNote.classList.remove("error");
+  try {
+    const local = new PMTiles(new FileSource(file));
+    const header = await local.getHeader();
+    protocol.add(local);
+    tileError = undefined;
+    archive = {
+      url: `pmtiles://${file.name}`,
+      sourceLayer: await sourceLayerOf(local),
+      local: true,
+    };
+    addBuildings();
+    buildingCount.textContent = "—";
+    fileNote.textContent = `${file.name} · read in your browser, never uploaded.`;
+    map.flyTo({
+      center: [
+        (header.minLon + header.maxLon) / 2,
+        (header.minLat + header.maxLat) / 2,
+      ],
+      zoom: Math.max(15, header.minZoom),
+    });
+  } catch (error) {
+    console.error(error);
+    fileNote.textContent = "This file is not a PMTiles archive.";
+    fileNote.classList.add("error");
+  }
+});

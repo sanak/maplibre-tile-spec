@@ -1,94 +1,92 @@
-import type { SkySpecification } from "maplibre-gl";
-
 export type LightingName = "day" | "sunset";
 
+/** The sun at `[radial, azimuth, polar]`, as a MapLibre map-anchored light takes it. */
+export type LightPosition = [number, number, number];
+
 export interface Lighting {
-  sunColor: number;
-  sunIntensity: number;
   /** Clockwise from north. */
   sunAzimuthDeg: number;
   /** Above the horizon. */
   sunElevationDeg: number;
-  ambientColor: number;
-  ambientIntensity: number;
-  /** The colour and darkness (0 to 1) of a shadow on the map. */
-  shadowColor: number;
-  shadowOpacity: number;
-  sky: SkySpecification;
+  /** The style's `light`, with the preview build's ambient and shadow properties. */
+  light: Record<string, unknown>;
+  /** The style's `sky`, with the preview build's flat-map fog. */
+  sky: Record<string, unknown>;
+  wallColor: string;
+  roofColor: string;
 }
 
-/** Day is the newsletter's right-hand look, sunset its left-hand one. */
-export const LIGHTINGS: Record<LightingName, Lighting> = {
-  day: {
-    sunColor: 0xfffaf2,
-    sunIntensity: 3.4,
-    sunAzimuthDeg: 140,
-    sunElevationDeg: 52,
-    ambientColor: 0xe8e4f4,
-    ambientIntensity: 0.75,
-    shadowColor: 0x2a2440,
-    shadowOpacity: 0.42,
-    sky: {
-      "sky-color": "#cfe0ef",
-      "horizon-color": "#f3efe7",
-      "sky-horizon-blend": 0.6,
+/** How far out MapLibre places the light; it only shades, so any distance does. */
+const RADIAL = 1.15;
+
+/** MapLibre measures the polar angle down from straight above, not up from the horizon. */
+export function lightPosition(
+  sunAzimuthDeg: number,
+  sunElevationDeg: number,
+): LightPosition {
+  return [RADIAL, sunAzimuthDeg, 90 - sunElevationDeg];
+}
+
+function lighting(
+  sunAzimuthDeg: number,
+  sunElevationDeg: number,
+  rest: Omit<Lighting, "sunAzimuthDeg" | "sunElevationDeg">,
+): Lighting {
+  return {
+    sunAzimuthDeg,
+    sunElevationDeg,
+    ...rest,
+    light: {
+      anchor: "map",
+      position: lightPosition(sunAzimuthDeg, sunElevationDeg),
+      ...rest.light,
     },
-  },
-  sunset: {
-    sunColor: 0xffd49a,
-    sunIntensity: 2.8,
-    sunAzimuthDeg: 250,
-    sunElevationDeg: 12,
-    ambientColor: 0xffb8a0,
-    ambientIntensity: 1.25,
-    shadowColor: 0x6a3828,
-    shadowOpacity: 0.4,
-    sky: {
-      "sky-color": "#58507a",
-      "horizon-color": "#f0a46a",
-      "sky-horizon-blend": 0.7,
-    },
-  },
-};
-
-const DEG = Math.PI / 180;
-
-/** The unit vector from the ground towards the sun, in metres east, north and up. */
-export function sunDirection(
-  l: Pick<Lighting, "sunAzimuthDeg" | "sunElevationDeg">,
-): [number, number, number] {
-  const az = l.sunAzimuthDeg * DEG;
-  const el = l.sunElevationDeg * DEG;
-  return [
-    Math.sin(az) * Math.cos(el),
-    Math.cos(az) * Math.cos(el),
-    Math.sin(el),
-  ];
+  };
 }
-
-/** The sun's orthographic shadow box around the map centre, in metres. */
-export interface ShadowCamera {
-  halfWidth: number;
-  distance: number;
-  near: number;
-  far: number;
-}
-
-/** The tallest building whose shadow the box must hold, in metres. */
-const TALLEST = 400;
 
 /**
- * Narrower when closer, so a shadow map texel stays small on screen. A building whose shadow
- * lands in the box can stand up to `TALLEST / sin(elevation)` towards the sun from it, so the
- * light sits that much further out, plus the box corner; far reaches the opposite corner.
+ * Day is the newsletter's right-hand look, sunset its left-hand one. Colours and intensities follow
+ * the Immersive 3D Maps preview's day and golden-hour presets.
  */
-export function shadowCamera(
-  zoom: number,
-  sunElevationDeg: number,
-): ShadowCamera {
-  const halfWidth = Math.min(6000, Math.max(150, 1200 * 2 ** (15 - zoom)));
-  const corner = Math.SQRT2 * halfWidth;
-  const distance =
-    corner + TALLEST / Math.sin(Math.max(5, sunElevationDeg) * DEG) + 100;
-  return { halfWidth, distance, near: 1, far: distance + corner + 100 };
-}
+export const LIGHTINGS: Record<LightingName, Lighting> = {
+  day: lighting(140, 52, {
+    light: {
+      color: "#fff1dc",
+      intensity: 0.62,
+      "ambient-color": "#d9e1ff",
+      "ambient-intensity": 0.66,
+      "shadow-intensity": 1,
+    },
+    sky: {
+      "sky-color": "#4f86c6",
+      "horizon-color": "#e9e2d0",
+      "fog-color": "#dce4f0",
+      "sky-horizon-blend": 0.2,
+      "horizon-fog-blend": 0.25,
+      "fog-ground-blend": 0,
+      "atmosphere-blend": 0,
+    },
+    wallColor: "#fbf7f0",
+    roofColor: "#ece6dc",
+  }),
+  sunset: lighting(250, 12, {
+    light: {
+      color: "#ffb574",
+      intensity: 0.8,
+      "ambient-color": "#9aa6ff",
+      "ambient-intensity": 0.75,
+      "shadow-intensity": 1,
+    },
+    sky: {
+      "sky-color": "#243d63",
+      "horizon-color": "#ff9f5a",
+      "fog-color": "#f2a878",
+      "sky-horizon-blend": 0.2,
+      "horizon-fog-blend": 0.25,
+      "fog-ground-blend": 0,
+      "atmosphere-blend": 0,
+    },
+    wallColor: "#fff3e2",
+    roofColor: "#e3c3a8",
+  }),
+};
