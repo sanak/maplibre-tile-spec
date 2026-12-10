@@ -1,10 +1,11 @@
 # Publishes the PLATEAU MLT v2 Meshes viewer of demo/plateau to GitHub Pages.
-# Runs only on the plateau-demo branch of a fork; upstream has no such branch.
+# Runs only on the plateau-demo-immersive branch of a fork; upstream has no such branch.
+# The viewer runs on the vendored MapLibre GL JS preview build, so no mlt-wasm is built.
 name: PLATEAU demo Pages
 
 on:
   push:
-    branches: [plateau-demo]
+    branches: [plateau-demo-immersive]
   workflow_dispatch:
 
 permissions: {}
@@ -24,15 +25,9 @@ jobs:
         with:
           fetch-depth: 0 # the converter commit in manifest.json must be reachable
           persist-credentials: false
-      # The cache stays off: what this job builds gets published.
-      - uses: ./.github/actions/mlt-setup-rust
-        with: { toolchain: nightly, cache: "false" } # mlt-wasm builds with build-std
-      - run: rustup component add rust-src --toolchain nightly-x86_64-unknown-linux-gnu
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: "rust/mlt-wasm/.nvmrc"
-      - name: Build mlt-wasm from this commit
-        run: just -v rust::wasm-build
       - name: Test and build the viewer
         working-directory: demo/plateau/viewer
         run: |
@@ -45,7 +40,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          gh release download plateau-tokyo-3-wards -R "$REPO" \
+          gh release download plateau-tokyo-3-wards-immersive -R "$REPO" \
             -p plateau-tokyo-3-wards.pmtiles -p manifest.json -p SHA256SUMS
           sha256sum -c SHA256SUMS
           rm SHA256SUMS
