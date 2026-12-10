@@ -2,17 +2,25 @@
 
 A demo of the MapLibre Tile (MLT) v2 `Meshes` layer: the 3D buildings of three central
 Tokyo wards (Chiyoda, Chuo and Minato) from Project PLATEAU, tiled by `mlt convert` and
-drawn by MapLibre GL JS with three.js on a light basemap.
+drawn by the `mesh` layer of a MapLibre GL JS preview build on a light basemap.
 
 The buildings are lit by a sun that casts shadows onto the map and onto each other, in
 daylight by default or in evening light with the Sunset switch. The map is flat: no terrain.
-Shadows are worked out for the area around the map centre, so with a steep tilt the far
-buildings cast none.
 
-- Live: <https://sanak.github.io/maplibre-tile-spec/>
-- Tiles: the `plateau-tokyo-3-wards` release of this fork (`.pmtiles`, `manifest.json`, `SHA256SUMS`)
+- Tiles: the `plateau-tokyo-3-wards-immersive` release of this fork (`.pmtiles`, `manifest.json`, `SHA256SUMS`)
 
-This lives on the `plateau-demo` branch of a personal fork and is not part of upstream.
+This lives on the `plateau-demo-immersive` branch of a personal fork and is not part of upstream.
+It is the `plateau-demo` branch moved onto the renderer of the
+[Immersive 3D Maps for MapLibre](https://immersive-demo-rus-g4btb3bfc6e9ctcz.a01.azurefd.net/demo/immersive-map-preview/)
+community preview by Rohde & Schwarz, in place of three.js:
+
+- The viewer loads the preview's MapLibre GL JS build from `viewer/public/vendor`, unchanged; its
+  [README](viewer/public/vendor/README.md) names the proposals it carries and their licences.
+  Shadows, ambient light and fog are properties of the style's `light` and `sky` there.
+- That build decodes the MLT v2 wire format of
+  [thurnbauermatthi/maplibre-tile-spec `ts-decoder-optimized`](https://github.com/thurnbauermatthi/maplibre-tile-spec/tree/ts-decoder-optimized),
+  not of upstream `main`, so this branch starts from that branch's commit `74fd92b6` and its
+  `rust/` converts the tiles.
 
 ## Data and attribution
 
@@ -48,7 +56,7 @@ demo/plateau/convert.sh all
 | `fetch` | Downloads each zip in `sources.tsv` to `$PLATEAU_WORK/zips` unless present, and checks its SHA256. An empty SHA256 column is filled in on the first download. |
 | `extract` | Unzips `udx/bldg/*.gml` only, prefixing each file with its ward code. |
 | `dedup` | Ward files share the third-level mesh cells on ward borders, so a building can appear twice. Keeps the first `core:cityObjectMember` of each `gml:id` in ward order and drops the rest. |
-| `tile` | Builds `mlt` from this checkout's `rust/` and runs `mlt convert <gml> <tiles> --mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify --flat-ground`. |
+| `tile` | Builds `mlt` from this checkout's `rust/` (the `ts-decoder-optimized` converter) and runs `mlt convert <gml> <tiles> --mlt-version 2 --min-zoom 11 --max-zoom 16 --layer plateau --verify --flat-ground`. |
 | `pack` | `mlt convert` cannot write a tile directory into a `.pmtiles` yet, so the tiles go into an MBTiles (`tools/dir2mbtiles.py`, bytes unchanged) and `pmtiles convert` turns that into `plateau-tokyo-3-wards.pmtiles`. |
 | `manifest` | Writes `manifest.json` (converter commit, sources and their SHA256, counts, PMTiles SHA256) and `SHA256SUMS` to `$PLATEAU_WORK/out`. |
 
@@ -58,9 +66,10 @@ demo/plateau/convert.sh all
 below `z = 0`, because the viewer draws on a flat map and casts shadows onto the `z = 0`
 plane. Standing buildings on terrain would need a conversion without it.
 
-MLT v2 still changes in breaking ways, so the tiles must be decoded by `@maplibre/mlt-wasm`
-built from the same commit that converted them. `manifest.json` records that commit, and
-the Pages workflow fails if `rust/` changed since.
+MLT v2 still changes in breaking ways, so the tiles must come from the converter whose wire
+format the vendored build decodes. `manifest.json` records the commit that converted them,
+and the Pages workflow fails if `rust/` changed since. Tiles from upstream `main` or the
+`plateau-demo` release fail in the vendored build with `v2 xyz`.
 
 Tests: `bash demo/plateau/tests/convert_test.sh` and
 `python3 -I -m unittest discover -s demo/plateau/tests`.
@@ -68,24 +77,28 @@ Tests: `bash demo/plateau/tests/convert_test.sh` and
 ## Run the viewer locally
 
 ```bash
-(cd rust/mlt-wasm && npm ci && npm run build)   # needs nightly with rust-src, and wasm-pack
 cd demo/plateau/viewer
 npm ci
 ln -s "$PLATEAU_WORK/out/plateau-tokyo-3-wards.pmtiles" "$PLATEAU_WORK/out/manifest.json" public/
 npm run dev
 ```
 
-`npm test` runs the unit tests, `npm run lint` checks the code style.
-"Open a local .pmtiles file" in the panel reads any MLT `Meshes` PMTiles in the browser.
+`npm test` runs the unit tests, `npm run lint` checks the code style. The `maplibre-gl`
+dev dependency only supplies TypeScript types; the map itself runs on the vendored build.
+"Open a local .pmtiles file" in the panel reads an MLT `Meshes` PMTiles in the browser, if
+the vendored build can decode its tiles.
 
 ## Publish
 
 1. Convert, then upload `plateau-tokyo-3-wards.pmtiles`, `manifest.json` and `SHA256SUMS`
-   to the `plateau-tokyo-3-wards` release.
-2. `.github/workflows/plateau-demo-pages.yml` builds mlt-wasm and the viewer, downloads the
+   to the `plateau-tokyo-3-wards-immersive` release.
+2. `.github/workflows/plateau-demo-pages.yml` builds the viewer, downloads the
    release files, checks their SHA256 and the converter commit, and deploys to Pages.
    GitHub release assets do not allow cross-origin reads, so the archive is served from the
    Pages site itself and read with Range Requests.
+
+A repository has one Pages site, so deploying this branch replaces the `plateau-demo` viewer
+there, and the `github-pages` environment must allow this branch first.
 
 Viewer or README changes need no new conversion. When a rebase changes `rust/`, convert
 again and replace the release files.
